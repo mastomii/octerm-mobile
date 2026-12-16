@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Octerm mark (docs/brand/icon-*.svg in the desktop repo), placed in the 108 dp adaptive
+     icon's safe zone. The prompt is drawn in the tile colour, which reads as cut out of the head. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="25" android:translateY="24.4" android:scaleX="0.58" android:scaleY="0.58">
+        <path android:fillColor="#2FE39B"
+            android:pathData="M10,50 A40,40 0 0,1 90,50 L90,54 Q90,62 82,62 L18,62 Q10,62 10,54 Z" />
+        <path android:fillColor="#2FE39B"
+            android:pathData="M22,59 A4,4 0 0,1 30,59 L30,80 A4,4 0 0,1 22,80 Z M38,59 A4,4 0 0,1 46,59 L46,88 A4,4 0 0,1 38,88 Z M54,59 A4,4 0 0,1 62,59 L62,88 A4,4 0 0,1 54,88 Z M70,59 A4,4 0 0,1 78,59 L78,80 A4,4 0 0,1 70,80 Z" />
+        <path android:strokeColor="#1A1D23" android:strokeWidth="3.4"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M34,31 L42,38 L34,45 M48,45 L60,45" />
+    </group>
+</vector>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app icon's tile, as in the desktop's docs/brand/icon-dark.svg. -->
+    <color name="octerm_tile">#1A1D23</color>
+    <!-- The app's window colour (Pal.window in lib/theme.dart), light; values-night has the dark one.
+         It is the splash and what sits behind Flutter, so it must match the app. -->
+    <color name="octerm_window">#ECEEE9</color>
+</resources>

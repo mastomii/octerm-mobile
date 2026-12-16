@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- While the process starts: the app's window colour with the mark in the middle, where the
+         Flutter splash (lib/main.dart) draws it next, so the hand-over does not jump. -->
+    <style name="LaunchTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <!-- Behind the Flutter view for as long as the app runs: the app's own window colour, never
+         the theme's grey, so nothing lighter can show through. -->
+    <style name="NormalTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/octerm_window</item>
+    </style>
+</resources>

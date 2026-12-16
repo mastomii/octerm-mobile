@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash before Android 12: the window colour and the mark at the size Android 12+ uses
+     (ic_splash, a 108 dp drawable shown at 288 dp). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/octerm_window" />
+    <item android:drawable="@drawable/ic_splash" android:gravity="center" android:width="288dp" android:height="288dp" />
+</layer-list>
