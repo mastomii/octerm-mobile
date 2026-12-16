@@ -118,7 +118,7 @@ through your own Cloudflare account and end-to-end encrypted.
 
 **[Get it on Google Play](https://play.google.com/store/apps/details?id=id.mastomi.octerm)**: installs and updates like any other app. Android 7.0 or newer.
 
-Or get `app-release.apk` from the [latest release](../../releases/latest), or
+Or get `octerm-<version>-android.apk` from the [latest release](../../releases/latest), or
 [build it yourself](#building-from-source); allow installing from your browser or file manager when
 Android asks. Builds from here are signed with a different key than the Play one, so remove one before
 installing the other.
