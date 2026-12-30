@@ -18,6 +18,9 @@ class _Folders extends LocalFs {
 }
 
 class _Server extends Fake implements SftpClient {
+  @override
+  Future<String> absolute(String path) async => '/folder';
+
   String? renamed;
   late SftpFileOpenMode mode;
 
@@ -49,7 +52,27 @@ class _Server extends Fake implements SftpClient {
   Future<void> rename(String oldPath, String newPath) async => renamed = newPath;
 }
 
+class _LinkedFolders extends RemoteFs {
+  _LinkedFolders() : super(_Server());
+
+  @override
+  Future<List<FsEntry>> list(String dir) async => [
+    FsEntry(name: 'again', path: '$dir/again', isDir: true, isLink: true),
+  ];
+}
+
 void main() {
+  test('circular folder links fail before writing partial directories', () async {
+    final transfers = Transfers(_LinkedFolders(), LocalFs());
+    addTearDown(transfers.dispose);
+    final finished = Completer<TransferJob>();
+    transfers.onFinished = finished.complete;
+    final job = TransferJob(upload: false, label: 'folder', targetDir: '/');
+    transfers.add(job, [const FsEntry(name: 'folder', path: '/folder', isDir: true)]);
+    expect((await finished.future).state, JobState.failed);
+    expect(job.error, contains('Circular folder link'));
+  });
+
   for (final dispose in [true, false]) {
     test('${dispose ? "disposing" : "cancelling"} stops recursive transfer planning', () async {
       final local = _Folders();

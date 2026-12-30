@@ -317,7 +317,7 @@ class Transfers extends ChangeNotifier {
         final ops = <_Op>[];
         for (final e in items) {
           if (job._cancel) break;
-          await _plan(job, e, remote.join(job.targetDir, e.name), ops, job.replacements.contains(e.name));
+          await _plan(job, e, remote.join(job.targetDir, e.name), ops, job.replacements.contains(e.name), {});
         }
         if (_disposed) return;
         job.total = ops.fold(0, (s, o) => s + (o.src.isDir ? 0 : o.src.size));
@@ -341,16 +341,23 @@ class Transfers extends ChangeNotifier {
   Fs _src(TransferJob j) => j.upload ? local : remote;
 
   /// Lists every folder (first) and file to copy, so the total size is known before starting.
-  Future<void> _plan(TransferJob job, FsEntry e, String dst, List<_Op> ops, bool replace) async {
+  Future<void> _plan(TransferJob job, FsEntry e, String dst, List<_Op> ops, bool replace, Set<String> links) async {
     ops.add(_Op(e, dst, replace));
     if (!e.isDir) {
       job.files++;
       return;
     }
+    // Resolve only directory links, and allow siblings to point to the same folder.
+    String? target;
+    if (e.isLink) {
+      target = job.upload ? await Directory(e.path).resolveSymbolicLinks() : await remote.sftp.absolute(e.path);
+      if (!links.add(target)) throw StateError('Circular folder link: ${e.path}');
+    }
     for (final c in await _src(job).list(e.path)) {
       if (job._cancel) return;
-      await _plan(job, c, remote.join(dst, c.name), ops, replace);
+      await _plan(job, c, remote.join(dst, c.name), ops, replace, links);
     }
+    if (target != null) links.remove(target);
   }
 
   Future<void> _run(TransferJob job, _Op o) async {
