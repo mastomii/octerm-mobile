@@ -490,7 +490,8 @@ class _ScanPageState extends State<ScanPage> {
 class JoinPage extends StatefulWidget {
   final String? invite;
   final bool recover;
-  const JoinPage({super.key, this.invite, this.recover = false});
+  final Future<SyncState> Function(String, String, String, {required bool main}) restore;
+  const JoinPage({super.key, this.invite, this.recover = false, this.restore = recoverSync});
 
   @override
   State<JoinPage> createState() => _JoinPageState();
@@ -504,7 +505,8 @@ class _JoinPageState extends State<JoinPage> {
   bool busy = false;
   String error = '';
   String check = '';
-  bool cancelled = false;
+  // The route remains mounted during its exit animation.
+  bool get cancelled => !mounted || ModalRoute.of(context)?.isActive != true;
 
   /// Restoring with the recovery key takes the main role by default, like on the computer: the
   /// usual reason to restore is that the old main device is gone.
@@ -525,7 +527,10 @@ class _JoinPageState extends State<JoinPage> {
 
   @override
   void dispose() {
-    cancelled = true;
+    server.dispose();
+    code.dispose();
+    recovery.dispose();
+    name.dispose();
     super.dispose();
   }
 
@@ -541,13 +546,13 @@ class _JoinPageState extends State<JoinPage> {
       if (widget.recover) {
         final url = normalizeUrl(server.text);
         if (url.isEmpty) throw SyncError('Enter your sync server.');
-        final st = await recoverSync(url, recovery.text, nm, main: makeMain);
+        final st = await widget.restore(url, recovery.text, nm, main: makeMain);
         await _done(s, st);
         return;
       }
       final (url, c) = parsePair(server.text, code.text);
       final j = await joinSync(url, c, nm);
-      if (!mounted) return;
+      if (cancelled) return;
       setState(() => check = j.check);
       final started = DateTime.now();
       while (!cancelled) {
@@ -561,7 +566,7 @@ class _JoinPageState extends State<JoinPage> {
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (!cancelled) {
         setState(() {
           error = '$e';
           busy = false;
@@ -572,8 +577,9 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   Future<void> _done(AppState s, SyncState st) async {
+    if (cancelled) return;
     await s.turnSyncOn(st);
-    if (!mounted) return;
+    if (!mounted || cancelled) return;
     Navigator.of(context).popUntil((r) => r.settings.name == 'sync' || r.isFirst);
     toast(context, 'Sync is on. Your servers are on their way.');
   }
