@@ -224,9 +224,17 @@ class _ImportKeyPageState extends State<ImportKeyPage> {
     final s = AppScope.read(context);
     try {
       final k = importKey(text.text, label: label.text.trim(), passphrase: pass.text, savePassphrase: savePass);
-      if (s.db.keys.any((x) => x.fingerprint == k.fingerprint)) {
+      final matches = s.db.keys.where((x) => x.fingerprint == k.fingerprint);
+      if (matches.any((x) => x.private.isNotEmpty)) {
         setState(() => error = 'This key is already in your list.');
         return;
+      }
+      // A backup without secrets still links hosts and groups to the public key's ID.
+      final placeholder = matches.firstOrNull;
+      if (placeholder != null) {
+        k.id = placeholder.id;
+        k.created = placeholder.created;
+        if (placeholder.label.isNotEmpty) k.label = placeholder.label;
       }
       s.saveKey(k);
       Navigator.pop(context);

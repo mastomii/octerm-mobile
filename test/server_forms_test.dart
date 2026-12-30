@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:octerm_mobile/app_state.dart';
 import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
+import 'package:octerm_mobile/ssh/keys.dart';
 import 'package:octerm_mobile/ui/host_form.dart';
 import 'package:octerm_mobile/ui/keys_page.dart';
 import 'package:octerm_mobile/ui/more_page.dart';
@@ -27,6 +28,29 @@ Future<void> _open(WidgetTester t, AppState state, Widget page) async {
 Finder _field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
 
 void main() {
+  testWidgets('import fills a matching backup placeholder once and preserves its links', (t) async {
+    final state = _Fixture();
+    final generated = (await t.runAsync(() => generateEd25519()))!;
+    state.db.keys.add(SshKey(id: 'key', label: 'Work', fingerprint: generated.fingerprint, created: 123));
+    state.db.groups.add(Group(id: 'g', keyId: 'key'));
+    state.db.hosts.add(Host(id: 'a', group: 'g'));
+    await _open(t, state, ImportKeyPage(initial: generated.private));
+    await t.tap(find.text('Import'));
+    await t.pumpAndSettle();
+    final saved = state.db.keys.single;
+    expect(saved.id, 'key');
+    expect(saved.created, 123);
+    expect(saved.label, 'Work');
+    expect(saved.private, generated.private);
+    expect(state.db.effective(state.db.hosts.single).keyId, saved.id);
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Import'));
+    await t.pumpAndSettle();
+    expect(find.text('This key is already in your list.'), findsOneWidget);
+    expect(state.db.keys.single, same(saved));
+  });
+
   testWidgets('key deletion counts inherited users while excluding overrides', (t) async {
     final state = _Fixture();
     state.db.keys.add(SshKey(id: 'key', label: 'Main'));
