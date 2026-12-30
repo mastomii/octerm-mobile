@@ -3,6 +3,18 @@ import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
 
 void main() {
+  test('new servers inherit ports without changing an existing explicit 22', () {
+    final db = Db();
+    db.settings.defaultPort = 2222;
+    db.groups.add(Group(id: 'g', port: 2022));
+    final host = Host.blank();
+    expect(db.effective(host).port, 2222);
+    host.group = 'g';
+    expect(db.effective(host).port, 2022);
+    final saved = Host.fromJson({...host.toJson(), 'port': 22});
+    expect(db.effective(saved).port, 22);
+  });
+
   test('quick connect rejects missing hosts and invalid ports', () {
     for (final value in ['', '@host', 'ops@', 'host:', 'host:abc', 'host:0', 'host:65536', 'host:${"9" * 100}', 'ops@:22', '[host]:22', 'host name', 'host:22:22', 'ssh://host']) {
       expect(quickConnectHost(Db(), value), isNull, reason: value);

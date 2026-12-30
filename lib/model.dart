@@ -105,7 +105,7 @@ class Host {
 
   factory Host.blank() {
     final now = nowMs();
-    return Host(id: newId('host'), created: now, updated: now);
+    return Host(id: newId('host'), port: 0, created: now, updated: now);
   }
 
   factory Host.fromJson(Map<String, dynamic> j) => Host(
