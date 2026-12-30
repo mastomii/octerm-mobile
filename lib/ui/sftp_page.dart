@@ -138,8 +138,12 @@ class _SelectionBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
       child: Row(children: [
         IconButton(tooltip: 'Clear selection', icon: const Icon(Icons.close_rounded), onPressed: c.clearSelection),
-        Text('${c.selected.length} selected', style: TextStyle(fontWeight: FontWeight.w600, color: p.text)),
-        const Spacer(),
+        Expanded(child: Text(
+          '${c.selected.length} selected',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: FontWeight.w600, color: p.text),
+        )),
         ...actions,
       ]),
     );
@@ -596,6 +600,10 @@ class _SftpPageState extends State<SftpPage> {
     final items = a.selection;
     final one = items.length == 1 ? items.first : null;
     final up = localActive;
+    final target = up ? remote : local;
+    final send = target != null && target.path.isNotEmpty && !target.loading ? _transfer : null;
+    final icon = up ? Icons.upload_rounded : Icons.download_rounded;
+    final label = up ? 'Upload' : 'Download';
     return _SelectionBar(c: a, actions: [
       if (one != null) IconButton(tooltip: 'Rename', icon: const Icon(Icons.drive_file_rename_outline_rounded), onPressed: () => _renameEntry(context, a, one)),
       if (one != null && !up && !one.isDir && one.size < 2 * 1024 * 1024)
@@ -606,11 +614,10 @@ class _SftpPageState extends State<SftpPage> {
         ),
       IconButton(tooltip: 'Delete', icon: Icon(Icons.delete_outline_rounded, color: p.red), onPressed: () => _deleteEntries(context, a, items)),
       const SizedBox(width: 4),
-      FilledButton.icon(
-        onPressed: remote == null ? null : _transfer,
-        icon: Icon(up ? Icons.upload_rounded : Icons.download_rounded, size: 18),
-        label: Text(up ? 'Upload' : 'Download'),
-      ),
+      if (MediaQuery.sizeOf(context).width < 420 || MediaQuery.textScalerOf(context).scale(14) > 18)
+        IconButton.filled(onPressed: send, tooltip: label, icon: Icon(icon))
+      else
+        FilledButton.icon(onPressed: send, icon: Icon(icon, size: 18), label: Text(label)),
     ]);
   }
 

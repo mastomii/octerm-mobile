@@ -54,9 +54,30 @@ class _Fs extends Fake implements Fs {
 }
 
 void main() {
+  testWidgets('all single-file actions fit a narrow phone', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 640);
+    addTearDown(t.view.reset);
+    final state = _State()..connection.pending.complete(_Client());
+    await t.pumpWidget(AppScope(
+      state: state,
+      child: MaterialApp(theme: buildTheme(Brightness.light), home: SftpPage(host: Host.blank())),
+    ));
+    await t.pumpAndSettle();
+    final remote = t.widgetList<FilePane>(find.byType(FilePane)).last.c;
+    const entry = FsEntry(name: 'note', path: '/note', isDir: false);
+    remote.entries = [entry];
+    remote.toggle(entry);
+    await t.pumpAndSettle();
+    for (final action in ['Rename', 'Edit', 'Delete', 'Download']) {
+      expect(find.byTooltip(action), findsOneWidget);
+    }
+  });
+
   testWidgets('stacked SFTP stays usable on a short landscape display', (t) async {
-    await t.binding.setSurfaceSize(const Size(640, 300));
-    addTearDown(() => t.binding.setSurfaceSize(null));
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(640, 300);
+    addTearDown(t.view.reset);
     final state = _State()..connection.pending.complete(_Client());
     state.settings.sftpLayout = 'stack';
     await t.pumpWidget(AppScope(
