@@ -30,7 +30,10 @@ class LockGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final lock = LockScope.of(context);
     return Stack(children: [
-      ExcludeFocus(excluding: lock.locked, child: IgnorePointer(ignoring: lock.locked, child: child)),
+      ExcludeSemantics(
+        excluding: lock.locked,
+        child: ExcludeFocus(excluding: lock.locked, child: IgnorePointer(ignoring: lock.locked, child: child)),
+      ),
       Positioned.fill(
         child: AnimatedSwitcher(
           duration: Motion.slow,
@@ -40,7 +43,18 @@ class LockGate extends StatelessWidget {
             opacity: a,
             child: ScaleTransition(scale: Tween(begin: 1.04, end: 1.0).animate(a), child: c),
           ),
-          child: lock.locked ? const LockScreen(key: ValueKey('locked')) : const SizedBox.shrink(key: ValueKey('open')),
+          child: lock.loadFailed
+              ? Material(
+                  color: Pal.of(context).window,
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Text('Could not read app lock settings.'),
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: lock.load, child: const Text('Retry')),
+                    ]),
+                  ),
+                )
+              : lock.locked ? const LockScreen(key: ValueKey('locked')) : const SizedBox.shrink(key: ValueKey('open')),
         ),
       ),
     ]);

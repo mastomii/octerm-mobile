@@ -48,6 +48,8 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   bool locked = false;
   bool loaded = false;
+  bool loadFailed = false;
+  bool _loading = false;
 
   /// True while the system's fingerprint prompt is up: it pauses the app, which must not count
   /// as leaving it.
@@ -57,21 +59,33 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   bool get enabled => mode != LockMode.off;
 
   Future<void> load() async {
+    if (_loading || loaded) return;
+    _loading = true;
     try {
       final raw = await _secure.read(key: _name);
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
-        mode = LockMode.values.firstWhere((m) => m.name == j['mode'], orElse: () => LockMode.off);
+        final nextMode = LockMode.values.byName(j['mode'] as String);
+        final salt = j['salt'] as String? ?? '';
+        final hash = j['hash'] as String? ?? '';
+        if (nextMode == LockMode.pin && (base64Decode(salt).length != 16 || base64Decode(hash).length != 32)) {
+          throw const FormatException('Invalid PIN settings');
+        }
         after = (j['after'] as num?)?.toInt() ?? 60;
-        _salt = j['salt'] as String? ?? '';
-        _hash = j['hash'] as String? ?? '';
         fails = (j['fails'] as num?)?.toInt() ?? 0;
         waitUntil = (j['wait'] as num?)?.toInt() ?? 0;
-        if (mode == LockMode.pin && _hash.isEmpty) mode = LockMode.off;
+        _salt = salt;
+        _hash = hash;
+        mode = nextMode;
       }
-    } catch (e) {
-      debugPrint('could not read the lock settings: $e');
+    } catch (_) {
+      locked = loadFailed = true;
+      notifyListeners();
+      return;
+    } finally {
+      _loading = false;
     }
+    loadFailed = false;
     locked = enabled;
     loaded = true;
     WidgetsBinding.instance.addObserver(this);

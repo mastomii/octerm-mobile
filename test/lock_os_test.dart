@@ -91,6 +91,29 @@ void main() {
       expect(off.locked, isFalse);
     });
 
+    testWidgets('unreadable lock settings keep the app private until retry succeeds', (t) async {
+      final lock = AppLock();
+      for (final raw in ['{', '{"mode":"unknown"}', '{"mode":"pin"}']) {
+        FlutterSecureStorage.setMockInitialValues({'octerm.lock': raw});
+        await lock.load();
+        expect(lock.loaded, isFalse);
+        expect(lock.locked, isTrue);
+      }
+      await t.pumpWidget(MaterialApp(
+        builder: (context, child) => LockScope(lock: lock, child: LockGate(child: child!)),
+        home: const Scaffold(body: Text('private content')),
+      ));
+      expect(find.bySemanticsLabel('private content'), findsNothing);
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.tap(find.text('Retry'));
+      await t.pumpAndSettle();
+      expect(lock.loaded, isTrue);
+      expect(lock.locked, isFalse);
+      expect(find.bySemanticsLabel('private content'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      lock.dispose();
+    });
+
     testWidgets('the lock screen covers the app and takes its touches', (t) async {
       final lock = AppLock();
       await t.runAsync(() async {
