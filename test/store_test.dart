@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,7 +8,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:octerm_mobile/app_state.dart';
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/store.dart';
+import 'package:octerm_mobile/sync/crypto.dart';
 import 'package:octerm_mobile/sync/sync.dart';
+
+class _Worker extends Worker {
+  _Worker(this.response) : super('https://example.invalid', 'token');
+  final Future<Map> response;
+
+  @override
+  Future<Map> get(String path) => response;
+}
+
+class _Checkpoint extends SyncState {
+  @override
+  final Worker worker;
+  _Checkpoint(this.worker) : super(url: worker.base, deviceId: 'd1', deviceName: 'phone', token: worker.token, key: Uint8List(32));
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +72,50 @@ void main() {
     await blocker.delete();
     await store.save(Db()..hosts.add(Host(id: 'new')));
     expect((await Store().open())!.hosts.single.id, 'new');
+  });
+
+  test('a failed database save leaves the checkpoint unchanged until retry persists the pull', () async {
+    await state.load();
+    final host = Host(id: 'h1', address: 'host');
+    final blob = await SyncCrypto.seal(Uint8List(32), 'host/h1', utf8.encode(jsonEncode(host.toJson())));
+    final st = _Checkpoint(_Worker(Future.value({
+      'rev': 1,
+      'items': [
+        {'id': 'h1', 'kind': 'host', 'blob': blob},
+      ],
+    })));
+    state.sync = st;
+    final store = Store();
+    await store.open();
+    final blocker = await Directory('${file.path}.tmp').create();
+    await state.syncNow();
+    expect(state.syncError, isNotEmpty);
+    expect(st.cursor, 0);
+    expect(st.hashes, isEmpty);
+    expect(await store.readSync(), isNull);
+    await blocker.delete();
+    await state.syncNow();
+    expect(state.syncError, isEmpty);
+    expect((await store.open())!.hosts.single.id, 'h1');
+    expect((await store.readSync())!['cursor'], 1);
+  });
+
+  test('signing out during a checkpoint write leaves no sync file', () async {
+    final store = Store();
+    await store.open();
+    await Future.wait([store.writeSync({'cursor': 1}), store.writeSync(null)]);
+    expect(await File('${dir.path}/sync.db').exists(), isFalse);
+  });
+
+  test('a stale unauthorized response cannot sign out a newly paired device', () async {
+    final response = Completer<Map>();
+    state.sync = _Checkpoint(_Worker(response.future));
+    final pending = state.syncNow();
+    final next = _Checkpoint(_Worker(Future.value({})));
+    state.sync = next;
+    response.completeError(SyncUnauthorized('removed'));
+    await pending;
+    expect(state.sync, same(next));
   });
 
   test('read failure preserves the original file and allows retry', () async {

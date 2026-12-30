@@ -60,7 +60,16 @@ class Store {
     }
   }
 
-  Future<void> writeSync(Map<String, dynamic>? state) async {
+  Future<void> _syncWrites = Future.value();
+
+  /// Preserve request order, including sign-out while a checkpoint is being saved.
+  Future<void> writeSync(Map<String, dynamic>? state) {
+    final write = _syncWrites.then((_) => _writeSync(state));
+    _syncWrites = write.catchError((_) {}); // The caller sees errors, future requests can retry.
+    return write;
+  }
+
+  Future<void> _writeSync(Map<String, dynamic>? state) async {
     if (state == null) {
       if (await _syncFile.exists()) await _syncFile.delete();
       return;
