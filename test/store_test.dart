@@ -36,6 +36,27 @@ void main() {
     expect(state.db.hosts, isEmpty);
   });
 
+  test('overlapping saves wait for the newest database, including a reset', () async {
+    final store = Store();
+    await store.open();
+    final first = store.save(Db()..hosts.add(Host(id: 'old')));
+    final second = store.save(Db()..hosts.add(Host(id: 'new')));
+    await store.save(Db());
+    expect((await Store().open())!.hosts, isEmpty);
+    await Future.wait([first, second]);
+    expect((await Store().open())!.hosts, isEmpty);
+  });
+
+  test('a failed write does not block subsequent saves', () async {
+    final store = Store();
+    await store.open();
+    final blocker = await Directory('${file.path}.tmp').create();
+    await expectLater(store.save(Db()), throwsA(isA<FileSystemException>()));
+    await blocker.delete();
+    await store.save(Db()..hosts.add(Host(id: 'new')));
+    expect((await Store().open())!.hosts.single.id, 'new');
+  });
+
   test('read failure preserves the original file and allows retry', () async {
     final store = Store();
     await store.open();

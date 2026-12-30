@@ -72,20 +72,28 @@ class Store {
   }
 
   Future<void>? _pending;
-  bool _again = false;
+  Db? _queued;
 
   /// Saves; calls that arrive while a save runs are folded into one more save.
-  Future<void> save(Db db) async {
-    if (_pending != null) {
-      _again = true;
-      return _pending;
-    }
-    _pending = _write(db);
-    await _pending;
-    _pending = null;
-    if (_again) {
-      _again = false;
-      await save(db);
+  Future<void> save(Db db) {
+    _queued = db;
+    return _pending ??= _flush();
+  }
+
+  Future<void> _flush() async {
+    try {
+      while (_queued != null) {
+        final db = _queued!;
+        _queued = null;
+        try {
+          await _write(db);
+        } catch (_) {
+          // A newer full snapshot can still persist all pending changes.
+          if (_queued == null) rethrow;
+        }
+      }
+    } finally {
+      _pending = null;
     }
   }
 

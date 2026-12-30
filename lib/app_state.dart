@@ -52,7 +52,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Call after changing `db`.
   void changed() {
     notifyListeners();
-    unawaited(_store.save(db));
+    unawaited(_store.save(db).catchError((_) {
+      onNotice?.call('Could not save changes on this phone.');
+    }));
     _afterSave();
   }
 
