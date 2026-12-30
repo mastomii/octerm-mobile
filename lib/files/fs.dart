@@ -101,6 +101,11 @@ class RemoteFs extends Fs {
   @override
   Future<void> mkdir(String path) => sftp.mkdir(path);
 
+  Future<SftpFile> openUpload(String path, {required bool replace}) => sftp.open(
+    path,
+    mode: SftpFileOpenMode.create | SftpFileOpenMode.write | (replace ? SftpFileOpenMode.truncate : SftpFileOpenMode.exclusive),
+  );
+
   @override
   Future<void> rename(String from, String to) async {
     if (await stat(to) != null) throw StateError('An item with that name already exists.');
@@ -227,6 +232,7 @@ class TransferJob {
   final bool upload;
   final String label;
   final String targetDir;
+  final Set<String> replacements;
   JobState state = JobState.queued;
   int total = 0;
   int done = 0;
@@ -236,7 +242,7 @@ class TransferJob {
   bool _cancel = false;
   SftpFileWriter? _writer;
 
-  TransferJob({required this.upload, required this.label, required this.targetDir});
+  TransferJob({required this.upload, required this.label, required this.targetDir, this.replacements = const {}});
 
   double? get progress => total <= 0 ? null : (done / total).clamp(0, 1).toDouble();
   bool get active => state == JobState.queued || state == JobState.running;
@@ -245,7 +251,8 @@ class TransferJob {
 class _Op {
   final FsEntry src;
   final String dst;
-  _Op(this.src, this.dst);
+  final bool replace;
+  _Op(this.src, this.dst, this.replace);
 }
 
 /// Runs transfers one at a time between the phone and the server.
@@ -295,7 +302,7 @@ class Transfers extends ChangeNotifier {
       try {
         final ops = <_Op>[];
         for (final e in items) {
-          await _plan(job, e, remote.join(job.targetDir, e.name), ops);
+          await _plan(job, e, remote.join(job.targetDir, e.name), ops, job.replacements.contains(e.name));
         }
         job.total = ops.fold(0, (s, o) => s + (o.src.isDir ? 0 : o.src.size));
         notifyListeners();
@@ -317,14 +324,14 @@ class Transfers extends ChangeNotifier {
   Fs _src(TransferJob j) => j.upload ? local : remote;
 
   /// Lists every folder (first) and file to copy, so the total size is known before starting.
-  Future<void> _plan(TransferJob job, FsEntry e, String dst, List<_Op> ops) async {
-    ops.add(_Op(e, dst));
+  Future<void> _plan(TransferJob job, FsEntry e, String dst, List<_Op> ops, bool replace) async {
+    ops.add(_Op(e, dst, replace));
     if (!e.isDir) {
       job.files++;
       return;
     }
     for (final c in await _src(job).list(e.path)) {
-      await _plan(job, c, remote.join(dst, c.name), ops);
+      await _plan(job, c, remote.join(dst, c.name), ops, replace);
     }
   }
 
@@ -347,7 +354,7 @@ class Transfers extends ChangeNotifier {
         if (await remote.stat(o.dst) == null) await remote.mkdir(o.dst);
         return;
       }
-      final f = await remote.sftp.open(o.dst, mode: SftpFileOpenMode.create | SftpFileOpenMode.write | SftpFileOpenMode.truncate);
+      final f = await remote.openUpload(o.dst, replace: o.replace);
       try {
         final w = f.write(File(o.src.path).openRead().map(Uint8List.fromList), onProgress: progress);
         job._writer = w;

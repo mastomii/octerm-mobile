@@ -4,8 +4,17 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octerm_mobile/files/fs.dart';
 
+class _File extends Fake implements SftpFile {}
+
 class _Server extends Fake implements SftpClient {
   String? renamed;
+  late SftpFileOpenMode mode;
+
+  @override
+  Future<SftpFile> open(String path, {SftpFileOpenMode mode = SftpFileOpenMode.read}) async {
+    this.mode = mode;
+    return _File();
+  }
 
   @override
   Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async {
@@ -20,6 +29,16 @@ class _Server extends Fake implements SftpClient {
 }
 
 void main() {
+  test('uploads can truncate only when replacement was approved', () async {
+    final server = _Server();
+    final fs = RemoteFs(server);
+    await fs.openUpload('/taken', replace: false);
+    expect(server.mode.flag & SftpFileOpenMode.truncate.flag, 0);
+    expect(server.mode.flag & SftpFileOpenMode.exclusive.flag, isNonZero);
+    await fs.openUpload('/taken', replace: true);
+    expect(server.mode.flag & SftpFileOpenMode.truncate.flag, isNonZero);
+  });
+
   test('rename preserves both local files on collision', () async {
     final dir = await Directory.systemTemp.createTemp('octerm-rename');
     addTearDown(() => dir.delete(recursive: true));

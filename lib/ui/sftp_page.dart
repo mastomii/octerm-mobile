@@ -229,21 +229,34 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
   Future<void> _upload() async {
     final c = pane!;
-    final files = await FilePicker.pickFiles(dialogTitle: 'Upload to ${c.path}');
-    if (files.isEmpty) return;
+    final dir = c.path;
+    final fs = c.fs as RemoteFs;
+    final files = await FilePicker.pickFiles(dialogTitle: 'Upload to $dir');
+    if (files.isEmpty || !mounted) return;
     for (final pf in files) {
+      if (!mounted) return;
       setState(() => busy = 'Uploading ${pf.name}…');
       try {
-        final data = await pf.xFile.readAsBytes();
-        final f = await sftp.open(c.fs.join(c.path, pf.name), mode: SftpFileOpenMode.create | SftpFileOpenMode.write | SftpFileOpenMode.truncate);
-        await f.writeBytes(data);
-        await f.close();
+        final path = fs.join(dir, pf.name);
+        final existing = await fs.stat(path);
+        if (!mounted) return;
+        if (existing != null) {
+          final ok = await confirm(context, title: 'Replace “${pf.name}”?', body: 'The file in $dir will be overwritten.', action: 'Replace');
+          if (!ok || !mounted) continue;
+        }
+        final f = await fs.openUpload(path, replace: existing != null);
+        try {
+          await f.write(pf.xFile.openRead().map(Uint8List.fromList)).done;
+        } finally {
+          await f.close();
+        }
       } catch (e) {
         if (mounted) toast(context, 'Could not upload ${pf.name}: ${describeError(e)}');
       }
     }
-    if (mounted) setState(() => busy = null);
-    await c.refresh().catchError((_) {});
+    if (!mounted) return;
+    setState(() => busy = null);
+    if (c.path == dir) await c.refresh().catchError((_) {});
   }
 
   Future<void> _newFile() async {
@@ -300,7 +313,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
               ],
             ),
             floatingActionButton: c != null && !selecting
-                ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
+                 ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null && c.path.isNotEmpty && !c.loading ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
                 : null,
             bottomNavigationBar: Reveal(
                 child: c != null && selecting
@@ -407,7 +420,10 @@ class _SftpPageState extends State<SftpPage> {
     if (from == null || to == null || t == null) return;
     final items = from.selection;
     if (items.isEmpty) return;
-    final clash = items.where((e) => to.entries.any((x) => x.name == e.name)).length;
+    if (to.path.isEmpty || to.loading) return;
+    final dir = to.path;
+    final replacements = items.where((e) => to.entries.any((x) => x.name == e.name)).map((e) => e.name).toSet();
+    final clash = replacements.length;
     if (clash > 0) {
       final ok = await confirm(
         context,
@@ -415,10 +431,10 @@ class _SftpPageState extends State<SftpPage> {
         body: 'Something with the same name is already in ${to.path}. Files there are overwritten; folders are merged.',
         action: 'Replace',
       );
-      if (!ok) return;
+      if (!ok || !mounted) return;
     }
     final label = items.length == 1 ? items.first.name : '${items.length} items';
-    t.add(TransferJob(upload: localActive, label: label, targetDir: to.path), items);
+    t.add(TransferJob(upload: localActive, label: label, targetDir: dir, replacements: replacements), items);
     from.clearSelection();
     setState(() => showJobs = true);
   }
