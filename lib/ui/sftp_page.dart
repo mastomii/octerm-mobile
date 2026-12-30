@@ -655,6 +655,7 @@ class RemoteEditor extends StatefulWidget {
 class _RemoteEditorState extends State<RemoteEditor> {
   final c = TextEditingController();
   String original = '';
+  bool hasBom = false;
   bool loading = true;
   bool saving = false;
   String? error;
@@ -668,14 +669,22 @@ class _RemoteEditorState extends State<RemoteEditor> {
   Future<void> _load() async {
     try {
       final f = await widget.sftp.open(widget.path);
-      final bytes = await f.readBytes();
-      await f.close();
-      if (bytes.take(8000).contains(0)) {
-        setState(() => error = 'This looks like a binary file.');
+      final Uint8List bytes;
+      try {
+        bytes = await f.readBytes();
+      } finally {
+        await f.close();
+      }
+      if (!mounted) return;
+      if (bytes.contains(0)) {
+        error = 'This looks like a binary file.';
       } else {
-        original = utf8.decode(bytes, allowMalformed: true);
+        hasBom = bytes.length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
+        original = utf8.decode(bytes);
         c.text = original;
       }
+    } on FormatException {
+      error = 'Only UTF-8 text files can be edited.';
     } catch (e) {
       error = describeError(e);
     }
@@ -694,7 +703,7 @@ class _RemoteEditorState extends State<RemoteEditor> {
     setState(() => saving = true);
     try {
       final f = await widget.sftp.open(widget.path, mode: SftpFileOpenMode.write | SftpFileOpenMode.truncate | SftpFileOpenMode.create);
-      await f.writeBytes(Uint8List.fromList(utf8.encode(c.text)));
+      await f.writeBytes(utf8.encode(hasBom ? '\uFEFF${c.text}' : c.text));
       await f.close();
       original = c.text;
       if (mounted) toast(context, 'Saved');
