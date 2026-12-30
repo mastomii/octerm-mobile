@@ -20,7 +20,7 @@ class ServersPage extends StatefulWidget {
 }
 
 class _ServersPageState extends State<ServersPage> {
-  String q = '';
+  final query = TextEditingController();
   String? groupId; // the group being browsed; null = top level
   String sort = 'name';
   String? tag;
@@ -29,7 +29,16 @@ class _ServersPageState extends State<ServersPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Deleting a group (also via sync) must not leave new items under a missing parent.
-    groupId = AppScope.of(context).db.group(groupId)?.id;
+    final db = AppScope.of(context).db;
+    groupId = db.group(groupId)?.id;
+    if (tag != null && !db.hosts.any((h) => h.tags.contains(tag))) tag = null;
+    if (db.hosts.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
   }
 
   @override
@@ -37,8 +46,8 @@ class _ServersPageState extends State<ServersPage> {
     final s = AppScope.of(context);
     final p = Pal.of(context);
     final db = s.db;
-    final searching = q.trim().isNotEmpty || tag != null;
-    final ql = q.trim().toLowerCase();
+    final ql = query.text.trim().toLowerCase();
+    final searching = ql.isNotEmpty || tag != null;
 
     bool match(Host h) {
       if (tag != null && !h.tags.contains(tag)) return false;
@@ -105,7 +114,7 @@ class _ServersPageState extends State<ServersPage> {
               : ListView(
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
-                    SearchField(hint: 'Search servers, addresses, tags', onChanged: (v) => setState(() => q = v)),
+                    SearchField(controller: query, hint: 'Search servers, addresses, tags', onChanged: (_) => setState(() {})),
                     if (tags.isNotEmpty)
                       SizedBox(
                         height: 44,
@@ -131,11 +140,16 @@ class _ServersPageState extends State<ServersPage> {
                     if (groups.isNotEmpty) ...[const SectionLabel('Groups'), for (final (i, g) in groups.indexed) _GroupTile(g, index: i, onTap: () => setState(() => groupId = g.id))],
                     if (hosts.isNotEmpty) SectionLabel(searching ? 'Results' : 'Servers'),
                     for (final (i, h) in hosts.indexed) _HostTile(h, index: groups.length + i, showGroup: searching),
-                    if (hosts.isEmpty && groups.isEmpty)
+                    if (searching && hosts.isEmpty)
+                      NoMatches('No matching servers', onClear: () => setState(() {
+                        query.clear();
+                        tag = null;
+                      }))
+                    else if (hosts.isEmpty && groups.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(40),
                         child: Text(
-                          searching ? 'Nothing matches.' : 'This group is empty.',
+                          'This group is empty.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: p.dim),
                         ),

@@ -459,12 +459,25 @@ class KnownHostsPage extends StatefulWidget {
 }
 
 class _KnownHostsPageState extends State<KnownHostsPage> {
-  String q = '';
+  final query = TextEditingController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppScope.of(context).db.knownHosts.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
-    final ql = q.toLowerCase();
+    final ql = query.text.trim().toLowerCase();
     final list = trustedKeys(s.db.knownHosts).where((g) => ql.isEmpty || g.first.host.toLowerCase().contains(ql) || g.first.fingerprint.toLowerCase().contains(ql)).toList()
       ..sort((a, b) => a.first.host.compareTo(b.first.host));
     return Scaffold(
@@ -478,8 +491,9 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                SearchField(onChanged: (v) => setState(() => q = v)),
+                SearchField(controller: query, hint: 'Search servers or fingerprints', onChanged: (_) => setState(() {})),
                 const SizedBox(height: 8),
+                if (list.isEmpty) NoMatches('No matching fingerprints', onClear: () => setState(query.clear)),
                 for (final (i, g) in list.indexed)
                   for (final k in [g.first])
                     Tile(

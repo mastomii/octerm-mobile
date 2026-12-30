@@ -255,9 +255,10 @@ class EmptyState extends StatelessWidget {
 }
 
 class SearchField extends StatelessWidget {
+  final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final String hint;
-  const SearchField({super.key, required this.onChanged, this.hint = 'Search'});
+  const SearchField({super.key, required this.controller, required this.onChanged, this.hint = 'Search'});
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +266,7 @@ class SearchField extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: TextField(
+        controller: controller,
         onChanged: onChanged,
         decoration: InputDecoration(
           hintText: hint,
@@ -273,6 +275,21 @@ class SearchField extends StatelessWidget {
       ),
     );
   }
+}
+
+class NoMatches extends StatelessWidget {
+  final String message;
+  final VoidCallback onClear;
+  const NoMatches(this.message, {super.key, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(children: [
+      Text(message, style: TextStyle(color: Pal.of(context).dim), textAlign: TextAlign.center),
+      TextButton(onPressed: onClear, child: const Text('Clear filters')),
+    ]),
+  );
 }
 
 /// A status dot.

@@ -8,6 +8,7 @@ import 'package:octerm_mobile/ui/home.dart';
 import 'package:octerm_mobile/ui/lock_screen.dart';
 import 'package:octerm_mobile/ui/more_page.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
+import 'package:octerm_mobile/ui/snippets_page.dart';
 
 class _Fixture extends AppState {
   @override
@@ -25,6 +26,47 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 void main() {
+  for (final page in const [ServersPage(), SnippetsPage(), KnownHostsPage()]) {
+    testWidgets('${page.runtimeType} resets filters manually and after removing all items', (t) async {
+      final state = _Fixture();
+      void seed() {
+        state.db.hosts.add(Host(id: 'h', address: 'web.test', tags: ['prod']));
+        state.db.snippets.add(Snippet(id: 's', label: 'web.test'));
+        state.db.knownHosts.add(KnownHost(id: 'k', host: 'web.test', port: 22, keyType: 'test', keyBase64: '', fingerprint: 'fp'));
+        state.changed();
+      }
+      seed();
+      await _show(t, state, page);
+      await t.enterText(find.byType(TextField), 'other');
+      await t.pumpAndSettle();
+      expect(find.textContaining('No matching'), findsOneWidget);
+      await t.tap(find.text('Clear filters'));
+      await t.pumpAndSettle();
+      expect(find.text('web.test'), findsWidgets);
+      await t.enterText(find.byType(TextField), 'other');
+      await t.pumpAndSettle();
+      state.db = Db();
+      state.changed();
+      await t.pumpAndSettle();
+      seed();
+      await t.pumpAndSettle();
+      expect(find.text('web.test'), findsWidgets);
+    });
+  }
+
+  testWidgets('deleting the last host with a selected tag restores the others', (t) async {
+    final state = _Fixture();
+    state.db.hosts.add(Host(id: 'a', address: 'a.test', tags: ['prod']));
+    state.db.hosts.add(Host(id: 'b', address: 'b.test'));
+    await _show(t, state, const ServersPage());
+    await t.tap(find.byType(FilterChip));
+    await t.pumpAndSettle();
+    expect(find.text('b.test'), findsNothing);
+    state.deleteHost('a');
+    await t.pumpAndSettle();
+    expect(find.text('b.test'), findsWidgets);
+  });
+
   testWidgets('empty lists keep their actions reachable in landscape', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(640, 320);

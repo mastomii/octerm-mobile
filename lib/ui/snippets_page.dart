@@ -17,7 +17,19 @@ class SnippetsPage extends StatefulWidget {
 }
 
 class _SnippetsPageState extends State<SnippetsPage> {
-  String q = '';
+  final query = TextEditingController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppScope.of(context).db.snippets.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
 
   void _add() => Navigator.push(context, MaterialPageRoute(builder: (_) => SnippetForm(snippet: Snippet(id: newId('snip')))));
 
@@ -25,7 +37,7 @@ class _SnippetsPageState extends State<SnippetsPage> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
-    final ql = q.toLowerCase();
+    final ql = query.text.trim().toLowerCase();
     final list = s.db.snippets.where((x) => ql.isEmpty || x.label.toLowerCase().contains(ql) || x.script.toLowerCase().contains(ql)).toList()
       ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
@@ -47,8 +59,9 @@ class _SnippetsPageState extends State<SnippetsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
-                SearchField(hint: 'Search commands', onChanged: (v) => setState(() => q = v)),
+                SearchField(controller: query, hint: 'Search commands', onChanged: (_) => setState(() {})),
                 const SizedBox(height: 8),
+                if (list.isEmpty) NoMatches('No matching commands', onClear: () => setState(query.clear)),
                 for (final (i, x) in list.indexed)
                   Tile(
                     index: i,
