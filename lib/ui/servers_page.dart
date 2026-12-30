@@ -75,7 +75,7 @@ class _ServersPageState extends State<ServersPage> {
           leading: groupId != null ? IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => groupId = current?.parent)) : null,
           titleSpacing: groupId != null ? 0 : 20,
           title: groupId == null
-              ? Row(children: [const OctermMark(size: 28), const SizedBox(width: 10), const Text('Servers'), const SizedBox(width: 8), _Count(db.hosts.length)])
+              ? Row(children: [const OctermMark(size: 28), const SizedBox(width: 10), const Flexible(child: Text('Servers', overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), _Count(db.hosts.length)])
               : Text(db.groupPath(groupId), overflow: TextOverflow.ellipsis),
           actions: [
             if (current != null) IconButton(tooltip: 'Edit group', icon: const Icon(Icons.tune_rounded), onPressed: () => editGroup(context, current)),
@@ -114,7 +114,7 @@ class _ServersPageState extends State<ServersPage> {
               : ListView(
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
-                    SearchField(controller: query, hint: 'Search servers, addresses, tags', onChanged: (_) => setState(() {})),
+                    SearchField(controller: query, hint: 'Search servers', onChanged: (_) => setState(() {})),
                     if (tags.isNotEmpty)
                       SizedBox(
                         height: 44,
@@ -307,7 +307,7 @@ class _HostTile extends StatelessWidget {
                           children: [
                             Icon(Icons.alt_route_rounded, size: 13, color: p.faint),
                             const SizedBox(width: 3),
-                            Text('via ${jump.displayLabel}', style: TextStyle(color: p.faint, fontSize: 12)),
+                            Flexible(child: Text('via ${jump.displayLabel}', overflow: TextOverflow.ellipsis, style: TextStyle(color: p.faint, fontSize: 12))),
                           ],
                         ),
                     ],

@@ -132,13 +132,14 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
         title: Text(isNew ? 'New server' : 'Edit server'),
         bottom: TabBar(
           controller: tab,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
           tabs: [
             for (var i = 0; i < 3; i++)
               Tab(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(tabNames[i]),
+                    Flexible(child: Text(tabNames[i], overflow: TextOverflow.ellipsis)),
                     if (isNew && visited.contains(i) && i != tab.index) ...[const SizedBox(width: 5), PopIn(child: Icon(Icons.check_rounded, size: 15, color: p.accent))],
                   ],
                 ),
@@ -166,10 +167,11 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
                       flex: 2,
                       child: FilledButton(
                         onPressed: () => _next(next),
+                        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           mainAxisSize: MainAxisSize.min,
-                          children: [Text('Next: ${tabNames[next]}'), const SizedBox(width: 6), const Icon(Icons.arrow_forward_rounded, size: 18)],
+                          children: [Flexible(child: Text('Next: ${tabNames[next]}', textAlign: TextAlign.center)), const SizedBox(width: 6), const Icon(Icons.arrow_forward_rounded, size: 18)],
                         ),
                       ),
                     ),
@@ -182,7 +184,11 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: FilledButton(onPressed: () => _save(andConnect: true), child: const Text('Save & connect')),
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+                        onPressed: () => _save(andConnect: true),
+                        child: const Text('Save & connect', textAlign: TextAlign.center),
+                      ),
                     ),
                   ],
                 ),
@@ -197,11 +203,12 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
             _field(address, 'Address', hint: 'example.com or 10.0.0.5', keyboard: TextInputType.url),
             _field(port, 'Port', hint: '${inherited.port == 0 ? 22 : inherited.port}', keyboard: TextInputType.number),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: db.group(h.group) == null ? null : h.group,
               decoration: const InputDecoration(labelText: 'Group'),
               items: [
                 const DropdownMenuItem(value: null, child: Text('No group')),
-                for (final g in db.groups) DropdownMenuItem(value: g.id, child: Text(db.groupPath(g.id))),
+                for (final g in db.groups) DropdownMenuItem(value: g.id, child: Text(db.groupPath(g.id), overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) => setState(() => h.group = v),
             ),
@@ -222,15 +229,17 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
               ),
             ),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: db.key(h.keyId) == null ? null : h.keyId,
               decoration: InputDecoration(labelText: 'SSH key', helperText: h.keyId == null && inherited.keyId != null ? 'Group key: ${db.key(inherited.keyId)?.label ?? ''}' : null),
               items: [
                 const DropdownMenuItem(value: null, child: Text('None')),
-                for (final k in db.keys) DropdownMenuItem(value: k.id, child: Text('${k.label}  ·  ${k.algorithm}')),
+                for (final k in db.keys) DropdownMenuItem(value: k.id, child: Text('${k.label}  ·  ${k.algorithm}', overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) => setState(() => h.keyId = v),
             ),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: db.host(h.jumpHostId) == null ? null : h.jumpHostId,
               decoration: InputDecoration(
                 labelText: 'Jump server',
@@ -239,7 +248,7 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
               ),
               items: [
                 const DropdownMenuItem(value: null, child: Text('None — connect directly')),
-                for (final x in hostChoices) DropdownMenuItem(value: x.id, child: Text(x.displayLabel)),
+                for (final x in hostChoices) DropdownMenuItem(value: x.id, child: Text(x.displayLabel, overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) => setState(() => h.jumpHostId = v),
             ),
@@ -249,6 +258,7 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
             _field(env, 'Environment', hint: 'NAME=value, one per line', lines: 3, mono: true),
             _field(keepalive, 'Keepalive (seconds)', hint: '30, 0 = off', keyboard: TextInputType.number),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: schemeNames.contains(h.colorScheme) ? h.colorScheme : '',
               decoration: const InputDecoration(labelText: 'Terminal colours'),
               items: [
@@ -371,11 +381,12 @@ class _GroupFormState extends State<GroupForm> {
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             initialValue: db.group(g.parent) == null ? null : g.parent,
             decoration: const InputDecoration(labelText: 'Inside'),
             items: [
               const DropdownMenuItem(value: null, child: Text('Top level')),
-              for (final x in parents) DropdownMenuItem(value: x.id, child: Text(db.groupPath(x.id))),
+              for (final x in parents) DropdownMenuItem(value: x.id, child: Text(db.groupPath(x.id), overflow: TextOverflow.ellipsis)),
             ],
             onChanged: (v) => setState(() => g.parent = v),
           ),
@@ -404,21 +415,23 @@ class _GroupFormState extends State<GroupForm> {
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             initialValue: db.key(g.keyId) == null ? null : g.keyId,
             decoration: const InputDecoration(labelText: 'SSH key'),
             items: [
               const DropdownMenuItem(value: null, child: Text('None')),
-              for (final k in db.keys) DropdownMenuItem(value: k.id, child: Text(k.label)),
+              for (final k in db.keys) DropdownMenuItem(value: k.id, child: Text(k.label, overflow: TextOverflow.ellipsis)),
             ],
             onChanged: (v) => setState(() => g.keyId = v),
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             initialValue: db.host(g.jumpHostId) == null ? null : g.jumpHostId,
             decoration: const InputDecoration(labelText: 'Jump server'),
             items: [
               const DropdownMenuItem(value: null, child: Text('None')),
-              for (final x in db.hosts) DropdownMenuItem(value: x.id, child: Text(x.displayLabel)),
+              for (final x in db.hosts) DropdownMenuItem(value: x.id, child: Text(x.displayLabel, overflow: TextOverflow.ellipsis)),
             ],
             onChanged: (v) => setState(() => g.jumpHostId = v),
           ),

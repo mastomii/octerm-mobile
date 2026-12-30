@@ -197,6 +197,7 @@ class SettingsPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: schemeNames.contains(st.scheme) ? st.scheme : 'Octerm',
               decoration: const InputDecoration(labelText: 'Colour scheme'),
               items: [for (final n in schemeNames) DropdownMenuItem(value: n, child: Text(n == 'Octerm' ? 'Octerm (follows theme)' : n))],
@@ -303,7 +304,10 @@ class _TextSetting extends StatelessWidget {
     final p = Pal.of(context);
     return ListTile(
       title: Text(label),
-      trailing: Text(value.isEmpty ? 'Not set' : value, style: TextStyle(color: p.dim)),
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+        child: Text(value.isEmpty ? 'Not set' : value, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim)),
+      ),
       onTap: () async {
         final v = await promptText(context, title: label, initial: value, keyboard: number ? TextInputType.number : null);
         if (v != null && context.mounted) {
@@ -491,7 +495,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                SearchField(controller: query, hint: 'Search servers or fingerprints', onChanged: (_) => setState(() {})),
+                SearchField(controller: query, hint: 'Search fingerprints', onChanged: (_) => setState(() {})),
                 const SizedBox(height: 8),
                 if (list.isEmpty) NoMatches('No matching fingerprints', onClear: () => setState(query.clear)),
                 for (final (i, g) in list.indexed)
@@ -743,9 +747,10 @@ class _TunnelFormState extends State<TunnelForm> {
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: s.db.host(t.hostId) == null ? null : t.hostId,
               decoration: const InputDecoration(labelText: 'Server'),
-              items: [for (final h in s.db.hosts) DropdownMenuItem(value: h.id, child: Text(h.displayLabel))],
+              items: [for (final h in s.db.hosts) DropdownMenuItem(value: h.id, child: Text(h.displayLabel, overflow: TextOverflow.ellipsis))],
               onChanged: (v) => setState(() => t.hostId = v ?? ''),
             ),
             const SizedBox(height: 14),

@@ -5,6 +5,7 @@ import 'package:octerm_mobile/lock.dart';
 import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ui/home.dart';
+import 'package:octerm_mobile/ui/host_form.dart';
 import 'package:octerm_mobile/ui/lock_screen.dart';
 import 'package:octerm_mobile/ui/more_page.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
@@ -26,6 +27,23 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('long tags, jump labels and group paths fit on narrow displays', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 640);
+    addTearDown(t.view.reset);
+    final state = _Fixture();
+    final name = 'Production' * 8;
+    final host = Host(id: 'h', address: 'web.test', jumpHostId: 'j', tags: [name]);
+    state.db.hosts.addAll([host, Host(id: 'j', label: name)]);
+    state.db.groups.add(Group(id: 'g', name: name));
+    await _show(t, state, const ServersPage());
+    expect(find.text('web.test'), findsWidgets);
+    await _show(t, state, HostForm(host: host..group = 'g'));
+    await t.tap(find.text('Login'));
+    await t.pumpAndSettle();
+    expect(find.text('Jump server'), findsOneWidget);
+  });
+
   for (final page in const [ServersPage(), SnippetsPage(), KnownHostsPage()]) {
     testWidgets('${page.runtimeType} resets filters manually and after removing all items', (t) async {
       final state = _Fixture();

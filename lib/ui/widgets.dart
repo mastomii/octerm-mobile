@@ -205,7 +205,7 @@ class TagChip extends StatelessWidget {
             decoration: BoxDecoration(color: c, shape: BoxShape.circle),
           ),
           const SizedBox(width: 5),
-          Text(tag, style: TextStyle(fontSize: 11.5, color: p.text)),
+          Flexible(child: Text(tag, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: p.text))),
         ],
       ),
     );
