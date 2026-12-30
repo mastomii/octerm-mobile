@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -71,14 +72,16 @@ class _Link {
 Widget _title(BuildContext context, Host h, String what) {
   final p = Pal.of(context);
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(h.displayLabel, style: const TextStyle(fontFamily: 'SpaceGrotesk', fontSize: 17, fontWeight: FontWeight.w600)),
-    Text(what, style: TextStyle(fontSize: 12, color: p.dim)),
+    Text(h.displayLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'SpaceGrotesk', fontSize: 17, fontWeight: FontWeight.w600)),
+    Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.dim)),
   ]);
 }
 
 Widget _connecting(BuildContext context, String? error, VoidCallback retry) {
   if (error != null) {
-    return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not connect', body: error, action: OutlinedButton(onPressed: retry, child: const Text('Try again')));
+    return Center(child: SingleChildScrollView(
+      child: EmptyState(icon: Icons.error_outline_rounded, title: 'Could not connect', body: error, action: OutlinedButton(onPressed: retry, child: const Text('Try again'))),
+    ));
   }
   return const Center(child: CircularProgressIndicator());
 }
@@ -529,7 +532,12 @@ class _SftpPageState extends State<SftpPage> {
             ),
             bottomNavigationBar: SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Reveal(child: transfers != null && transfers!.jobs.isNotEmpty ? _jobsBar(p, transfers!) : null),
+                Reveal(child: transfers != null && transfers!.jobs.isNotEmpty
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: size.height / 3),
+                        child: SingleChildScrollView(child: _jobsBar(p, transfers!)),
+                      )
+                    : null),
                 Reveal(child: a != null && selecting ? _selectionBar(p, a) : null),
               ]),
             ),
@@ -552,9 +560,11 @@ class _SftpPageState extends State<SftpPage> {
             onFileTap: r.toggle,
           );
     return LayoutBuilder(builder: (context, box) {
-      final extent = side ? box.maxWidth : box.maxHeight;
       const grip = 14.0;
-      final first = ((extent - grip) * split).clamp(120.0, extent - grip - 120.0);
+      final minimum = side ? 148.0 : 120.0;
+      final available = side ? box.maxWidth : box.maxHeight;
+      final extent = max(available, minimum * 2 + grip);
+      final first = ((extent - grip) * split).clamp(minimum, extent - grip - minimum);
       final handle = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onDoubleTap: () => setState(() => split = 0.5),
@@ -573,7 +583,12 @@ class _SftpPageState extends State<SftpPage> {
         ),
       );
       final children = [SizedBox(width: side ? first : null, height: side ? null : first, child: localPane), handle, Expanded(child: remotePane)];
-      return side ? Row(children: children) : Column(children: children);
+      final panes = side ? Row(children: children) : Column(children: children);
+      if (extent == available) return panes;
+      return SingleChildScrollView(
+        scrollDirection: side ? Axis.horizontal : Axis.vertical,
+        child: SizedBox(width: side ? extent : null, height: side ? null : extent, child: panes),
+      );
     });
   }
 

@@ -54,6 +54,20 @@ class _Fs extends Fake implements Fs {
 }
 
 void main() {
+  testWidgets('stacked SFTP stays usable on a short landscape display', (t) async {
+    await t.binding.setSurfaceSize(const Size(640, 300));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final state = _State()..connection.pending.complete(_Client());
+    state.settings.sftpLayout = 'stack';
+    await t.pumpWidget(AppScope(
+      state: state,
+      child: MaterialApp(theme: buildTheme(Brightness.dark), home: SftpPage(host: Host.blank())),
+    ));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byType(FilePane), findsNWidgets(2));
+  });
+
   testWidgets('an unknown transfer size displays indeterminate progress', (t) async {
     final state = _State()..connection.pending.complete(_Client());
     await t.pumpWidget(AppScope(

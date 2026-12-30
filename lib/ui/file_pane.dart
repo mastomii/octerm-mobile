@@ -150,10 +150,13 @@ class FilePane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: c, builder: (context, _) => _build(context));
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => LayoutBuilder(builder: (context, box) => _build(context, box.maxHeight)),
+    );
   }
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext context, double height) {
     final p = Pal.of(context);
     final local = c.fs is LocalFs;
     final items = c.visible;
@@ -187,6 +190,7 @@ class FilePane extends StatelessWidget {
                           Text(
                             c.title,
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
@@ -251,37 +255,40 @@ class FilePane extends StatelessWidget {
             ),
             if (c.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
             if (local && !c.fullAccess)
-              Material(
-                color: p.accentSoft,
-                child: InkWell(
-                  onTap: c.canAsk ? () => _allowAll(context) : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.folder_open_rounded, size: 16, color: p.accent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            c.canAsk
-                                ? 'Showing Octerm\'s folder only. Tap to allow Downloads and the rest.'
-                                : 'Octerm\'s folder. For other files use Upload from phone, and Save to phone to keep one anywhere.',
-                            style: TextStyle(fontSize: 12, color: p.text),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height / 4),
+                child: SingleChildScrollView(child: Material(
+                  color: p.accentSoft,
+                  child: InkWell(
+                    onTap: c.canAsk ? () => _allowAll(context) : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(Icons.folder_open_rounded, size: 16, color: p.accent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              c.canAsk
+                                  ? 'Showing Octerm\'s folder only. Tap to allow Downloads and the rest.'
+                                  : 'Octerm\'s folder. For other files use Upload from phone, and Save to phone to keep one anywhere.',
+                              style: TextStyle(fontSize: 12, color: p.text),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                )),
               ),
             Expanded(
               child: c.error != null && c.entries.isEmpty
-                  ? EmptyState(
+                  ? Center(child: SingleChildScrollView(child: EmptyState(
                       icon: Icons.error_outline_rounded,
                       title: 'Cannot open this folder',
                       body: c.error!,
                       action: OutlinedButton(onPressed: () => c.refresh().catchError((_) {}), child: const Text('Try again')),
-                    )
+                    )))
                   // A new folder cross-fades over the last one.
                   : FadeSwap(
                       id: c.path,
