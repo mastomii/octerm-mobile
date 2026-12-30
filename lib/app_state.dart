@@ -14,12 +14,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final Store _store = Store();
   Db db = Db();
   bool loaded = false;
+  bool loadFailed = false;
+  bool _loading = false;
   final List<TermSession> sessions = [];
   late SessionUi ui;
 
   Future<void> load() async {
-    db = await _store.open();
-    sync = SyncState.fromJson(await _store.readSync());
+    if (loaded || _loading) return;
+    _loading = true;
+    if (loadFailed) {
+      loadFailed = false;
+      notifyListeners();
+    }
+    try {
+      final local = await _store.open();
+      final checkpoint = SyncState.fromJson(await _store.readSync());
+      // An empty replacement would tell the server to delete every previously synced item.
+      if (local == null && checkpoint != null && checkpoint.hashes.isNotEmpty) {
+        throw StateError('Missing local database');
+      }
+      db = local ?? Db();
+      sync = checkpoint;
+    } catch (_) {
+      loadFailed = true;
+      notifyListeners();
+      return;
+    } finally {
+      _loading = false;
+    }
     loaded = true;
     notifyListeners();
     WidgetsBinding.instance.addObserver(this);
@@ -186,6 +208,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Quit: closes every session (so each lands in History), saves, and ends the app.
   Future<void> quit() async {
+    if (!loaded) return Background.exit();
     for (final x in [...sessions]) {
       closeSession(x);
     }

@@ -11,6 +11,7 @@ import 'ui/home.dart';
 import 'ui/lock_screen.dart';
 import 'ui/brand.dart';
 import 'ui/motion.dart';
+import 'ui/widgets.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -72,10 +73,20 @@ class OctermApp extends StatelessWidget {
                   child: LockGate(child: child!),
                 );
               },
-              home: ValueListenableBuilder(
-                valueListenable: holdSplash,
-                builder: (_, hold, _) => FadeSwap(id: s.loaded && !hold, alignment: Alignment.center, child: s.loaded && !hold ? const HomeShell() : const _Splash()),
-              ),
+              home: s.loadFailed
+                  ? Scaffold(
+                      body: SafeArea(
+                        child: EmptyState(
+                          icon: Icons.error_outline_rounded,
+                          title: 'Could not open local data',
+                          action: OutlinedButton(onPressed: s.load, child: const Text('Try again')),
+                        ),
+                      ),
+                    )
+                  : ValueListenableBuilder(
+                      valueListenable: holdSplash,
+                      builder: (_, hold, _) => FadeSwap(id: s.loaded && !hold, alignment: Alignment.center, child: s.loaded && !hold ? const HomeShell() : const _Splash()),
+                    ),
             );
           },
         ),

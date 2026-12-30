@@ -21,32 +21,26 @@ class Store {
   late File _file;
   late SecretKey _key;
 
-  Future<Db> open() async {
+  /// Only a missing file returns null. A read failure must never look like an empty database.
+  Future<Db?> open() async {
     final dir = await getApplicationSupportDirectory();
     _file = File('${dir.path}${Platform.pathSeparator}octerm.db');
+    final exists = await _file.exists();
     var k = await _secure.read(key: _keyName);
     if (k == null) {
+      if (exists || await _syncFile.exists()) throw StateError('Local key unavailable');
       final rnd = Random.secure();
       k = base64Encode(List<int>.generate(32, (_) => rnd.nextInt(256)));
       await _secure.write(key: _keyName, value: k);
     }
     _key = SecretKey(base64Decode(k));
-    if (!await _file.exists()) return Db();
-    try {
-      final raw = await _file.readAsBytes();
-      final nonce = raw.sublist(0, 12);
-      final mac = raw.sublist(raw.length - 16);
-      final cipher = raw.sublist(12, raw.length - 16);
-      final plain = await _aead.decrypt(SecretBox(cipher, nonce: nonce, mac: Mac(mac)), secretKey: _key, aad: utf8.encode('octerm-mobile'));
-      return Db.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
-    } catch (e) {
-      debugPrint('could not read the data file: $e');
-      // Keep the unreadable file aside rather than overwrite it.
-      try {
-        await _file.rename('${_file.path}.broken-${nowMs()}');
-      } catch (_) {}
-      return Db();
-    }
+    if (!exists) return null;
+    final raw = await _file.readAsBytes();
+    final nonce = raw.sublist(0, 12);
+    final mac = raw.sublist(raw.length - 16);
+    final cipher = raw.sublist(12, raw.length - 16);
+    final plain = await _aead.decrypt(SecretBox(cipher, nonce: nonce, mac: Mac(mac)), secretKey: _key, aad: utf8.encode('octerm-mobile'));
+    return Db.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
   }
 
   // --- sync settings (server, device token, vault key, cursor): a second sealed file -----------
