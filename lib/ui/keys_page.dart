@@ -250,7 +250,12 @@ class KeyDetail extends StatelessWidget {
     final p = Pal.of(context);
     final k = s.db.key(keyId);
     if (k == null) return const Scaffold();
-    final users = s.db.hosts.where((h) => h.keyId == k.id).toList();
+    final users = s.db.hosts.where((h) => s.db.effective(h).keyId == k.id).toList();
+    final groups = s.db.groups.where((g) => g.keyId == k.id).length;
+    final affected = [
+      if (users.isNotEmpty) '${users.length} server${users.length == 1 ? '' : 's'}',
+      if (groups > 0) '$groups group${groups == 1 ? '' : 's'}',
+    ].join(' and ');
     final install = 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo "${k.public}" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys';
     Widget block(String title, String value, {String? copyLabel}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,7 +305,7 @@ class KeyDetail extends StatelessWidget {
             tooltip: 'Delete key',
             icon: Icon(Icons.delete_outline_rounded, color: p.red),
             onPressed: () async {
-              if (await confirm(context, title: 'Delete “${k.label}”?', body: users.isEmpty ? 'This cannot be undone.' : '${users.length} server(s) use it and will no longer log in with a key.')) {
+              if (await confirm(context, title: 'Delete “${k.label}”?', body: affected.isEmpty ? 'This cannot be undone.' : 'This removes the key from $affected.')) {
                 s.deleteKey(k.id);
                 if (context.mounted) Navigator.pop(context);
               }

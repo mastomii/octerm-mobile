@@ -4,6 +4,7 @@ import 'package:octerm_mobile/app_state.dart';
 import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ui/host_form.dart';
+import 'package:octerm_mobile/ui/keys_page.dart';
 import 'package:octerm_mobile/ui/more_page.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
 
@@ -26,6 +27,23 @@ Future<void> _open(WidgetTester t, AppState state, Widget page) async {
 Finder _field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
 
 void main() {
+  testWidgets('key deletion counts inherited users while excluding overrides', (t) async {
+    final state = _Fixture();
+    state.db.keys.add(SshKey(id: 'key', label: 'Main'));
+    state.db.groups.add(Group(id: 'g', keyId: 'key'));
+    state.db.groups.add(Group(id: 'child', parent: 'g'));
+    state.db.hosts.addAll([
+      Host(id: 'a', address: 'a.test', group: 'child'),
+      Host(id: 'b', address: 'b.test', group: 'child', keyId: 'other'),
+      Host(id: 'c', address: 'c.test', keyId: 'key'),
+    ]);
+    await _open(t, state, const KeyDetail(keyId: 'key'));
+    expect(find.text('Used by a.test, c.test'), findsOneWidget);
+    await t.tap(find.byTooltip('Delete key'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('2 servers and 1 group'), findsOneWidget);
+  });
+
   test('port bounds account for inheritance and automatic bind ports', () {
     expect(validPort('0'), isFalse);
     expect(validPort('0', allowZero: true), isTrue);
