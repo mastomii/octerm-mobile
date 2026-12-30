@@ -386,7 +386,13 @@ class TermSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void key(TerminalKey k) => terminal.keyInput(k, ctrl: ctrl, alt: alt);
+  void key(TerminalKey k) {
+    // xterm encodes modifiers itself, so _input must not apply them a second time.
+    final (useCtrl, useAlt) = (ctrl, alt);
+    ctrl = alt = false;
+    terminal.keyInput(k, ctrl: useCtrl, alt: useAlt);
+    if (useCtrl || useAlt) notifyListeners();
+  }
 
   Future<String?> detectOs() async {
     if (local) return 'android';

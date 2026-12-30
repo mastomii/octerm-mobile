@@ -4,6 +4,15 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ssh/session.dart';
+import 'package:xterm/xterm.dart';
+
+class _RecordingSession extends TermSession {
+  _RecordingSession() : super.local();
+  final output = <String>[];
+
+  @override
+  void send(String s) => output.add(s);
+}
 
 class _Connector implements Connector {
   final result = Completer<SSHClient>();
@@ -43,6 +52,22 @@ void main() {
     connector = _Connector();
     client = _Client();
     session = TermSession(Host(id: 'host'), connector);
+  });
+
+  test('modified arrows use xterm encoding once and leave the next letter unmodified', () {
+    final s = _RecordingSession();
+    final expected = <String>[];
+    final reference = Terminal(onOutput: expected.add);
+    for (final (ctrl, alt) in [(true, false), (false, true), (true, true), (false, false)]) {
+      if (ctrl) s.toggleCtrl();
+      if (alt) s.toggleAlt();
+      s.key(TerminalKey.arrowLeft);
+      s.terminal.textInput('a');
+      reference.keyInput(TerminalKey.arrowLeft, ctrl: ctrl, alt: alt);
+      reference.textInput('a');
+      expect(s.output, expected);
+    }
+    s.dispose();
   });
 
   test('closing during connection discards the late client without starting a shell', () async {
