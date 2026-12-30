@@ -46,22 +46,10 @@ class Connector {
   final void Function(String line)? log;
   Connector(this.db, this.ui, this.onTrust, {this.log});
 
-  Future<SSHClient> open(Host h, {Set<String>? seen}) async {
+  Future<SSHClient> open(Host h, {Set<String>? seen, void Function(SSHClient)? onClient}) async {
     seen ??= {};
     if (!seen.add(h.id)) throw StateError('The jump servers form a loop.');
-    SSHSocket socket;
-    SSHClient? jumpClient;
-    final jumpHost = db.host(h.jumpHostId);
-    if (jumpHost != null && jumpHost.id != h.id) {
-      final j = db.effective(jumpHost);
-      log?.call('Connecting to jump server ${j.displayLabel}…');
-      jumpClient = await open(j, seen: seen);
-      log?.call('Opening a tunnel to ${h.address}:${h.port}…');
-      socket = await jumpClient.forwardLocal(h.address, h.port);
-    } else {
-      socket = await SSHSocket.connect(h.address, h.port, timeout: const Duration(seconds: 15));
-    }
-
+    // Resolve passphrases before acquiring sockets or jump connections.
     final key = db.key(h.keyId);
     List<SSHKeyPair>? identities;
     if (key != null) {
@@ -77,8 +65,41 @@ class Connector {
       }
     }
 
+    SSHSocket? socket;
+    SSHClient? jumpClient;
+    SSHClient? client;
+    try {
+      final jumpHost = db.host(h.jumpHostId);
+      if (jumpHost != null && jumpHost.id != h.id) {
+        final j = db.effective(jumpHost);
+        log?.call('Connecting to jump server ${j.displayLabel}…');
+        jumpClient = await open(j, seen: seen, onClient: onClient);
+        log?.call('Opening a tunnel to ${h.address}:${h.port}…');
+        socket = await jumpClient.forwardLocal(h.address, h.port);
+      } else {
+        socket = await SSHSocket.connect(h.address, h.port, timeout: const Duration(seconds: 15));
+      }
+      client = _client(socket, h, identities);
+      onClient?.call(client);
+      await client.authenticated;
+    } catch (_) {
+      if (client == null) {
+        socket?.destroy();
+      } else {
+        client.close();
+      }
+      jumpClient?.close();
+      rethrow;
+    }
+    if (jumpClient != null) {
+      unawaited(client.done.then((_) => jumpClient!.close(), onError: (Object _) => jumpClient!.close()));
+    }
+    return client;
+  }
+
+  SSHClient _client(SSHSocket socket, Host h, List<SSHKeyPair>? identities) {
     var passwordUsed = false;
-    final client = SSHClient(
+    return SSHClient(
       socket,
       username: h.username,
       identities: identities,
@@ -110,17 +131,6 @@ class Connector {
         return answers;
       },
     );
-    try {
-      await client.authenticated;
-    } catch (e) {
-      client.close();
-      jumpClient?.close();
-      rethrow;
-    }
-    if (jumpClient != null) {
-      unawaited(client.done.whenComplete(() => jumpClient!.close()));
-    }
-    return client;
   }
 
   Future<bool> _verify(Host h, String type, Uint8List blob) async {
@@ -169,6 +179,7 @@ class TermSession extends ChangeNotifier {
   SSHSession? _shell;
   int bytes = 0;
   int ended = 0;
+  int _attempt = 0;
 
   /// One-shot modifiers armed from the extra-keys bar.
   bool ctrl = false;
@@ -214,34 +225,62 @@ class TermSession extends ChangeNotifier {
   void _line(String s, {String color = '90'}) => terminal.write('\x1b[${color}m$s\x1b[0m\r\n');
 
   Future<void> connect() async {
-    if (local) return _startLocal();
+    if (live || (_attempt != 0 && state == SessionState.connecting)) return;
+    final attempt = ++_attempt;
+    ended = 0;
+    if (local) return _startLocal(attempt);
     state = SessionState.connecting;
     error = null;
     notifyListeners();
     _line('Connecting to ${host.endpoint}…');
     try {
-      final c = await connector!.open(host);
+      final c = await connector!.open(host, onClient: (c) {
+        if (attempt != _attempt) {
+          c.close();
+        } else {
+          client = c;
+        }
+      });
+      if (attempt != _attempt) {
+        c.close();
+        return;
+      }
       client = c;
       final shell = await c.shell(
         pty: SSHPtyConfig(type: 'xterm-256color', width: terminal.viewWidth, height: terminal.viewHeight),
         environment: {for (final p in host.env) p[0]: p[1]},
       );
+      if (attempt != _attempt) {
+        shell.close();
+        return;
+      }
       _shell = shell;
       state = SessionState.connected;
       notifyListeners();
       onConnected?.call(this);
       shell.stdout.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen((s) {
+        if (attempt != _attempt) return;
         bytes += s.length;
         terminal.write(s);
       });
-      shell.stderr.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen(terminal.write);
+      shell.stderr.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen((s) {
+        if (attempt == _attempt) terminal.write(s);
+      });
       if (host.startupCommand.trim().isNotEmpty) send('${host.startupCommand.trim()}\r');
       for (final p in pending) {
         send(p);
       }
       pending.clear();
-      shell.done.whenComplete(_closed);
+      unawaited(shell.done.then((_) {
+        if (attempt == _attempt) _closed();
+      }, onError: (Object e) {
+        if (attempt == _attempt) _closed(note: describeError(e));
+      }));
     } catch (e) {
+      if (attempt != _attempt) return;
+      client?.close();
+      client = null;
+      _shell = null;
       state = SessionState.failed;
       error = describeError(e);
       ended = nowMs();
@@ -250,12 +289,13 @@ class TermSession extends ChangeNotifier {
     }
   }
 
-  Future<void> _startLocal() async {
+  Future<void> _startLocal(int attempt) async {
     state = SessionState.connecting;
     error = null;
     notifyListeners();
     try {
       final env = await LocalShell.prepare();
+      if (attempt != _attempt) return;
       final pty = Pty.start(
         env.executable,
         arguments: env.args,
@@ -268,6 +308,7 @@ class TermSession extends ChangeNotifier {
       state = SessionState.connected;
       notifyListeners();
       pty.output.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen((s) {
+        if (attempt != _attempt) return;
         bytes += s.length;
         terminal.write(s);
       });
@@ -276,10 +317,12 @@ class TermSession extends ChangeNotifier {
       }
       pending.clear();
       unawaited(pty.exitCode.then((code) {
+        if (attempt != _attempt) return;
         _pty = null;
         _closed(note: code == 0 ? 'Shell exited.' : 'Shell exited with code $code.');
       }));
     } catch (e) {
+      if (attempt != _attempt) return;
       state = SessionState.failed;
       error = 'Could not start the shell: $e';
       ended = nowMs();
@@ -295,6 +338,8 @@ class TermSession extends ChangeNotifier {
     _line('');
     _line(note ?? (local ? 'Shell closed.' : 'Connection closed.'));
     client?.close();
+    client = null;
+    _shell = null;
     notifyListeners();
   }
 
@@ -357,6 +402,7 @@ class TermSession extends ChangeNotifier {
   }
 
   void disconnect() {
+    _attempt++;
     final pty = _pty;
     _pty = null;
     if (pty != null) {
@@ -365,12 +411,12 @@ class TermSession extends ChangeNotifier {
       } catch (_) {}
     }
     _shell?.close();
-    client?.close();
     _closed();
   }
 
   @override
   void dispose() {
+    _attempt++;
     try {
       client?.close();
       _pty?.kill(ProcessSignal.sighup);
