@@ -1,8 +1,92 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:octerm_mobile/app_state.dart';
+import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
+import 'package:octerm_mobile/ui/host_form.dart';
+import 'package:octerm_mobile/ui/more_page.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
 
+class _Fixture extends AppState {
+  @override
+  void changed() => notifyListeners();
+}
+
+Future<void> _open(WidgetTester t, AppState state, Widget page) async {
+  await t.pumpWidget(AppScope(state: state, child: MaterialApp(home: Builder(
+    builder: (context) => Scaffold(body: TextButton(
+      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
+      child: const Text('Open'),
+    )),
+  ))));
+  await t.tap(find.text('Open'));
+  await t.pumpAndSettle();
+}
+
+Finder _field(String label) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
+
 void main() {
+  test('port bounds account for inheritance and automatic bind ports', () {
+    expect(validPort('0'), isFalse);
+    expect(validPort('0', allowZero: true), isTrue);
+    expect(validPort('65535'), isTrue);
+    for (final value in ['-1', '', '65536', '0x16', 'invalid', '1' * 100]) {
+      expect(validPort(value), isFalse);
+    }
+  });
+
+  testWidgets('new host validates the port before Next and saves blank as inherited', (t) async {
+    final state = _Fixture();
+    await _open(t, state, const HostForm());
+    await t.enterText(_field('Address'), 'web.test');
+    await t.enterText(_field('Port'), '65536');
+    await t.tap(find.text('Next: Login'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter a port'), findsOneWidget);
+    await t.enterText(_field('Port'), '');
+    await t.tap(find.text('Next: Login'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Next: Advanced'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(state.db.hosts.single.port, 0);
+  });
+
+  testWidgets('invalid group port cannot be saved', (t) async {
+    final state = _Fixture();
+    await _open(t, state, GroupForm(group: Group(id: 'g', name: 'Lab')));
+    await t.enterText(_field('Port'), '-1');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter a port'), findsOneWidget);
+    expect(state.db.groups, isEmpty);
+  });
+
+  testWidgets('an invalid default leaves the previous port intact', (t) async {
+    final state = _Fixture();
+    state.settings.defaultPort = 2222;
+    await _open(t, state, const SettingsPage());
+    await t.scrollUntilVisible(find.text('Port'), 200);
+    await t.tap(find.text('Port'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '70000');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(state.settings.defaultPort, 2222);
+    expect(find.textContaining('Enter a port'), findsOneWidget);
+  });
+
+  testWidgets('tunnel allows automatic bind but not a zero destination', (t) async {
+    final state = _Fixture();
+    state.db.hosts.add(Host(id: 'h', address: 'web.test'));
+    await _open(t, state, TunnelForm(pf: PortForward(id: 'p', hostId: 'h', bindPort: 0, destPort: 0)));
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter a destination port'), findsOneWidget);
+    expect(state.db.portForwards, isEmpty);
+  });
+
   test('new servers inherit ports without changing an existing explicit 22', () {
     final db = Db();
     db.settings.defaultPort = 2222;

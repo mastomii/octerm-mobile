@@ -286,7 +286,7 @@ class SettingsPage extends StatelessWidget {
           ),
           const SectionLabel('Defaults for new servers'),
           _TextSetting(label: 'Username', value: st.defaultUsername, onSave: (v) => st.defaultUsername = v.trim()),
-          _TextSetting(label: 'Port', value: '${st.defaultPort}', number: true, onSave: (v) => st.defaultPort = int.tryParse(v.trim()) ?? 22),
+          _TextSetting(label: 'Port', value: '${st.defaultPort}', isPort: true, onSave: (v) => st.defaultPort = int.tryParse(v.trim()) ?? 22),
         ],
       ),
     );
@@ -295,9 +295,9 @@ class SettingsPage extends StatelessWidget {
 
 class _TextSetting extends StatelessWidget {
   final String label, value;
-  final bool number;
+  final bool isPort;
   final void Function(String) onSave;
-  const _TextSetting({required this.label, required this.value, required this.onSave, this.number = false});
+  const _TextSetting({required this.label, required this.value, required this.onSave, this.isPort = false});
 
   @override
   Widget build(BuildContext context) {
@@ -309,8 +309,9 @@ class _TextSetting extends StatelessWidget {
         child: Text(value.isEmpty ? 'Not set' : value, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim)),
       ),
       onTap: () async {
-        final v = await promptText(context, title: label, initial: value, keyboard: number ? TextInputType.number : null);
+        final v = await promptText(context, title: label, initial: value, keyboard: isPort ? TextInputType.number : null);
         if (v != null && context.mounted) {
+          if (isPort && v.trim().isNotEmpty && !validPort(v)) return toast(context, 'Enter a port from 1 to 65535.');
           onSave(v);
           AppScope.read(context).changed();
         }
@@ -698,7 +699,7 @@ class _TunnelFormState extends State<TunnelForm> {
     ..bindAddress = bindA.text.trim()
     ..bindPort = int.tryParse(bindP.text) ?? x.bindPort
     ..destAddress = destA.text.trim()
-    ..destPort = int.tryParse(destP.text) ?? x.destPort;
+    ..destPort = validPort(destP.text) ? int.parse(destP.text) : x.destPort;
 
   String _snapshot() {
     final x = PortForward.fromJson(t.toJson());
@@ -737,6 +738,8 @@ class _TunnelFormState extends State<TunnelForm> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: FilledButton(
               onPressed: () async {
+                if (!validPort(bindP.text, allowZero: true)) return toast(context, 'Enter a bind port from 0 to 65535.');
+                if (t.pfType != 'Dynamic' && !validPort(destP.text)) return toast(context, 'Enter a destination port from 1 to 65535.');
                 if (exists && _dirty && !await confirmSave(context, 'tunnel “${widget.pf.label.isEmpty ? widget.pf.summary : widget.pf.label}”')) return;
                 if (!context.mounted) return;
                 _fill(t);

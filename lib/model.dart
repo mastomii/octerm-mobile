@@ -4,6 +4,12 @@
 
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
 
+bool validPort(String value, {bool allowZero = false}) {
+  final text = value.trim();
+  final port = int.tryParse(text, radix: 10);
+  return port != null && port >= (allowZero ? 0 : 1) && port <= 65535;
+}
+
 int _seq = 0;
 String newId(String prefix) {
   final micros = DateTime.now().microsecondsSinceEpoch;

@@ -73,10 +73,7 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
   }
 
   void _next(int to) {
-    if (tab.index == 0 && address.text.trim().isEmpty) {
-      toast(context, 'Enter the server address.');
-      return;
-    }
+    if (tab.index == 0 && !_validateGeneral()) return;
     FocusScope.of(context).unfocus();
     tab.animateTo(to);
   }
@@ -94,23 +91,25 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
 
   bool get _dirty => _snapshot() != _initial;
 
-  bool _collect() {
+  bool _validateGeneral() {
     if (address.text.trim().isEmpty) {
       toast(context, 'Enter the server address.');
       tab.animateTo(0);
       return false;
     }
-    h._fill(this);
+    if (port.text.trim().isNotEmpty && !validPort(port.text, allowZero: true)) {
+      toast(context, 'Enter a port from 1 to 65535 or leave it blank.');
+      tab.animateTo(0);
+      return false;
+    }
     return true;
   }
 
   Future<void> _save({bool andConnect = false}) async {
-    if (address.text.trim().isEmpty) {
-      _collect();
-      return;
-    }
+    if (!_validateGeneral()) return;
     if (!isNew && _dirty && !await confirmSave(context, 'server “${widget.host!.displayLabel}”')) return;
-    if (!mounted || !_collect()) return;
+    if (!mounted) return;
+    h._fill(this);
     final s = AppScope.read(context);
     s.saveHost(h);
     Navigator.pop(context);
@@ -367,6 +366,9 @@ class _GroupFormState extends State<GroupForm> {
           child: FilledButton(
             onPressed: () async {
               if (name.text.trim().isEmpty) return toast(context, 'Give the group a name.');
+              if (port.text.trim().isNotEmpty && !validPort(port.text, allowZero: true)) {
+                return toast(context, 'Enter a port from 1 to 65535 or leave it blank.');
+              }
               if (exists && _dirty && !await confirmSave(context, 'group “${widget.group.name}”')) return;
               if (!context.mounted) return;
               _fill(g);
