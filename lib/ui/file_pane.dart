@@ -44,13 +44,17 @@ class PaneController extends ChangeNotifier {
   bool get selecting => selected.isNotEmpty;
 
   Future<void> start() async {
-    if (fs is LocalFs) {
-      fullAccess = await LocalFs.hasFullAccess();
-      canAsk = await LocalFs.canAskFullAccess();
-    }
+    loading = true;
+    error = null;
+    notifyListeners();
     try {
+      if (fs is LocalFs) {
+        fullAccess = await LocalFs.hasFullAccess();
+        canAsk = await LocalFs.canAskFullAccess();
+      }
       await open(await fs.home());
     } catch (e) {
+      loading = false;
       error = describeError(e);
       notifyListeners();
     }
@@ -98,6 +102,7 @@ class PaneController extends ChangeNotifier {
 
   void toggleHidden() {
     showHidden = !showHidden;
+    if (!showHidden) selected.removeAll(entries.where((e) => e.name.startsWith('.')).map((e) => e.path));
     notifyListeners();
   }
 }
@@ -244,7 +249,7 @@ class FilePane extends StatelessWidget {
                       if (local && c.fullAccess) ...[const PopupMenuItem(value: 'downloads', child: Text('Downloads')), const PopupMenuItem(value: 'storage', child: Text('Phone storage'))],
                       if (local) const PopupMenuItem(value: 'appdir', child: Text('Octerm folder')),
                       if (local && !c.fullAccess && c.canAsk) const PopupMenuItem(value: 'allow', child: Text('Allow access to phone storage')),
-                      const PopupMenuItem(value: 'mkdir', child: Text('New folder')),
+                      PopupMenuItem(value: 'mkdir', enabled: c.path.isNotEmpty && !c.loading, child: const Text('New folder')),
                       const PopupMenuItem(value: 'all', child: Text('Select all')),
                       PopupMenuItem(value: 'hidden', child: Text(c.showHidden ? 'Hide hidden files' : 'Show hidden files')),
                       ...extraMenu,
@@ -296,13 +301,18 @@ class FilePane extends StatelessWidget {
                         onRefresh: () => c.refresh().catchError((_) {}),
                         child: items.isEmpty && !c.loading
                             ? ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.all(28),
-                                    child: Text(
-                                      'Empty folder',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: p.faint),
+                                  Text(
+                                    c.entries.isEmpty ? 'Empty folder' : 'All items are hidden',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: p.dim),
+                                  ),
+                                  Center(
+                                    child: TextButton(
+                                      onPressed: c.entries.isEmpty ? () => _mkdir(context) : c.toggleHidden,
+                                      child: Text(c.entries.isEmpty ? 'New folder' : 'Show hidden files', textAlign: TextAlign.center),
                                     ),
                                   ),
                                 ],

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octerm_mobile/app_state.dart';
 import 'package:octerm_mobile/files/fs.dart';
@@ -13,19 +14,21 @@ import 'package:octerm_mobile/ui/file_pane.dart';
 import 'package:octerm_mobile/ui/sftp_page.dart';
 
 class _Sftp extends Fake implements SftpClient {
+  final names = <SftpName>[];
   @override
   Future<String> absolute(String path) async => '/';
 
   @override
-  Future<List<SftpName>> listdir(String path) async => [];
+  Future<List<SftpName>> listdir(String path) async => names;
 
   @override
   Future<void> close() async {}
 }
 
 class _Client extends Fake implements SSHClient {
+  final server = _Sftp();
   @override
-  Future<SftpClient> sftp() async => _Sftp();
+  Future<SftpClient> sftp() async => server;
 
   bool closed = false;
   @override
@@ -47,6 +50,17 @@ class _State extends AppState {
   Connector connector() => connection;
 }
 
+class _Phone extends LocalFs {
+  final ready = Completer<String>();
+  final entries = <FsEntry>[];
+
+  @override
+  Future<String> home() => ready.future;
+
+  @override
+  Future<List<FsEntry>> list(String dir) async => entries;
+}
+
 class _Fs extends Fake implements Fs {
   final pending = Completer<List<FsEntry>>();
   @override
@@ -54,6 +68,76 @@ class _Fs extends Fake implements Fs {
 }
 
 void main() {
+  setUp(() {
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) async => null);
+  });
+
+  testWidgets('phone waits for storage before showing its empty or filtered state', (t) async {
+    final phone = _Phone();
+    final c = PaneController(phone, 'Phone');
+    final started = c.start();
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Scaffold(body: FilePane(c: c, onFileTap: (_) {})),
+    ));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Empty folder'), findsNothing);
+    phone.ready.complete('/phone');
+    await started;
+    await t.pumpAndSettle();
+    expect(find.text('Empty folder'), findsOneWidget);
+    phone.entries.add(const FsEntry(name: '.note', path: '/phone/.note', isDir: false));
+    await c.refresh();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Show hidden files'));
+    await t.pumpAndSettle();
+    expect(find.text('.note'), findsOneWidget);
+    phone.entries.clear();
+    await c.refresh();
+    await t.pumpAndSettle();
+    expect(find.text('New folder'), findsOneWidget);
+  });
+
+  for (final dual in [false, true]) {
+    testWidgets('${dual ? "SFTP" : "Files"} distinguishes hidden items from an empty folder', (t) async {
+      final client = _Client();
+      final state = _State()..connection.pending.complete(client);
+      await t.pumpWidget(AppScope(
+        state: state,
+        child: MaterialApp(
+          theme: buildTheme(dual ? Brightness.dark : Brightness.light),
+          home: dual ? SftpPage(host: Host.blank()) : FileManagerPage(host: Host.blank()),
+        ),
+      ));
+      await t.pumpAndSettle();
+      final pane = find.byType(FilePane).last;
+      final c = t.widget<FilePane>(pane).c;
+      Finder inPane(String label) => find.descendant(of: pane, matching: find.text(label));
+      expect(inPane('Empty folder'), findsOneWidget);
+      await t.tap(inPane('New folder'));
+      await t.pumpAndSettle();
+      expect(find.text('Create'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      client.server.names.add(SftpName(filename: '.note', longname: '', attr: SftpFileAttrs()));
+      await c.refresh();
+      await t.pumpAndSettle();
+      expect(inPane('All items are hidden'), findsOneWidget);
+      await t.tap(inPane('Show hidden files'));
+      await t.pumpAndSettle();
+      expect(inPane('.note'), findsOneWidget);
+      c.selectAll();
+      c.toggleHidden();
+      expect(c.selection, isEmpty);
+      client.server.names.clear();
+      await c.refresh();
+      await t.pumpAndSettle();
+      expect(inPane('Empty folder'), findsOneWidget);
+      expect(inPane('New folder'), findsOneWidget);
+    });
+  }
+
   testWidgets('all single-file actions fit a narrow phone', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 640);
