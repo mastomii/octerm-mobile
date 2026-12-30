@@ -100,6 +100,27 @@ void main() {
     expect((await store.readSync())!['cursor'], 1);
   });
 
+  test('a malformed or mismatched pull cannot replace data or advance the checkpoint', () async {
+    await state.load();
+    final valid = await SyncCrypto.seal(Uint8List(32), 'host/h1', utf8.encode('{"id":"h1"}'));
+    for (final payload in ['{', '{"id":"h3"}', '{"id":"h2","tags":1}', '{}']) {
+      final invalid = await SyncCrypto.seal(Uint8List(32), 'host/h2', utf8.encode(payload));
+      final st = _Checkpoint(_Worker(Future.value({
+        'rev': 2,
+        'items': [
+          {'id': 'h1', 'kind': 'host', 'blob': valid},
+          {'id': 'h2', 'kind': 'host', 'blob': invalid},
+        ],
+      })));
+      state.sync = st;
+      await state.syncNow();
+      expect(state.syncError, contains('invalid data'));
+      expect(st.cursor, 0);
+      expect(st.hashes, isEmpty);
+      expect(state.db.hosts, isEmpty);
+    }
+  });
+
   test('signing out during a checkpoint write leaves no sync file', () async {
     final store = Store();
     await store.open();
