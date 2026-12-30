@@ -261,11 +261,25 @@ class Transfers extends ChangeNotifier {
   final LocalFs local;
   final jobs = <TransferJob>[];
   bool _running = false;
+  bool _disposed = false;
 
   /// Called when a job finishes, so the page can refresh the pane it wrote to.
   void Function(TransferJob job)? onFinished;
 
   Transfers(this.remote, this.local);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    onFinished = null;
+    _queue.clear();
+    for (final job in jobs.where((j) => j.active)) {
+      job._cancel = true;
+      job.state = JobState.cancelled;
+      unawaited(job._writer?.abort());
+    }
+    super.dispose();
+  }
 
   TransferJob? get current => jobs.where((j) => j.state == JobState.running).firstOrNull;
   int get pending => jobs.where((j) => j.active).length;
@@ -302,8 +316,10 @@ class Transfers extends ChangeNotifier {
       try {
         final ops = <_Op>[];
         for (final e in items) {
+          if (job._cancel) break;
           await _plan(job, e, remote.join(job.targetDir, e.name), ops, job.replacements.contains(e.name));
         }
+        if (_disposed) return;
         job.total = ops.fold(0, (s, o) => s + (o.src.isDir ? 0 : o.src.size));
         notifyListeners();
         for (final o in ops) {
@@ -315,6 +331,7 @@ class Transfers extends ChangeNotifier {
         job.state = job._cancel ? JobState.cancelled : JobState.failed;
         job.error = e is SftpStatusError ? e.message : (e is FileSystemException ? (e.osError?.message ?? e.message) : '$e');
       }
+      if (_disposed) return;
       notifyListeners();
       onFinished?.call(job);
     }
@@ -331,6 +348,7 @@ class Transfers extends ChangeNotifier {
       return;
     }
     for (final c in await _src(job).list(e.path)) {
+      if (job._cancel) return;
       await _plan(job, c, remote.join(dst, c.name), ops, replace);
     }
   }
@@ -341,6 +359,7 @@ class Transfers extends ChangeNotifier {
     final base = job.done;
     var last = DateTime.now();
     void progress(int n) {
+      if (job._cancel) throw StateError('Cancelled');
       job.done = base + n;
       final now = DateTime.now();
       if (now.difference(last).inMilliseconds > 120) {
@@ -356,6 +375,7 @@ class Transfers extends ChangeNotifier {
       }
       final f = await remote.openUpload(o.dst, replace: o.replace);
       try {
+        if (job._cancel) return;
         final w = f.write(File(o.src.path).openRead().map(Uint8List.fromList), onProgress: progress);
         job._writer = w;
         await w.done;
@@ -387,6 +407,7 @@ class Transfers extends ChangeNotifier {
         await temp.delete(recursive: true);
       }
     }
+    if (job._cancel) return;
     job.done = base + o.src.size;
     notifyListeners();
   }

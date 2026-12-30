@@ -7,6 +7,16 @@ import 'package:octerm_mobile/files/fs.dart';
 
 class _File extends Fake implements SftpFile {}
 
+class _Folders extends LocalFs {
+  final listing = Completer<List<FsEntry>>();
+  int calls = 0;
+  @override
+  Future<List<FsEntry>> list(String dir) {
+    calls++;
+    return listing.future;
+  }
+}
+
 class _Server extends Fake implements SftpClient {
   String? renamed;
   late SftpFileOpenMode mode;
@@ -40,6 +50,25 @@ class _Server extends Fake implements SftpClient {
 }
 
 void main() {
+  for (final dispose in [true, false]) {
+    test('${dispose ? "disposing" : "cancelling"} stops recursive transfer planning', () async {
+      final local = _Folders();
+      final transfers = Transfers(RemoteFs(_Server()), local);
+      final job = TransferJob(upload: true, label: 'folder', targetDir: '/');
+      transfers.add(job, [const FsEntry(name: 'folder', path: '/folder', isDir: true)]);
+      if (dispose) {
+        transfers.dispose();
+      } else {
+        transfers.cancel(job);
+        addTearDown(transfers.dispose);
+      }
+      local.listing.complete([const FsEntry(name: 'nested', path: '/folder/nested', isDir: true)]);
+      await Future<void>.delayed(Duration.zero);
+      expect(local.calls, 1);
+      expect(job.state, JobState.cancelled);
+    });
+  }
+
   test('downloads leave unrelated partial files and unapproved destinations intact', () async {
     final dir = await Directory.systemTemp.createTemp('octerm-download');
     addTearDown(() => dir.delete(recursive: true));
