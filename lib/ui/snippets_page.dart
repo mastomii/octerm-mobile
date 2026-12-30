@@ -19,6 +19,8 @@ class SnippetsPage extends StatefulWidget {
 class _SnippetsPageState extends State<SnippetsPage> {
   String q = '';
 
+  void _add() => Navigator.push(context, MaterialPageRoute(builder: (_) => SnippetForm(snippet: Snippet(id: newId('snip')))));
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
@@ -28,23 +30,19 @@ class _SnippetsPageState extends State<SnippetsPage> {
       ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
       appBar: AppBar(title: const Text('Commands')),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: s.db.snippets.isEmpty ? null : FloatingActionButton(
+        tooltip: 'New command',
         heroTag: null,
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SnippetForm(snippet: Snippet(id: newId('snip'))),
-          ),
-        ),
+        onPressed: _add,
         child: const Icon(Icons.add_rounded),
       ),
       body: s.db.snippets.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.code_rounded,
               title: 'No saved commands',
-              body: 'Save commands you type often. Use {{name}} for parts you fill in each time, like\n  journalctl -u {{service}} -n 100',
+              action: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('New command')),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 96),

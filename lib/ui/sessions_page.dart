@@ -39,11 +39,7 @@ class SessionsPage extends StatelessWidget {
           ? EmptyState(
               icon: Icons.terminal_rounded,
               title: 'No open sessions',
-              body: 'Tap a server to open a terminal, or open a terminal on this phone. Sessions stay open while you switch between screens.',
-              action: Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.center, children: [
-                OutlinedButton(onPressed: () => HomeShell.goTo(context, 0), child: const Text('Go to servers')),
-                FilledButton.icon(onPressed: () => openLocalTerminal(context), icon: const Icon(Icons.terminal_rounded, size: 18), label: const Text('Local terminal')),
-              ]),
+              action: FilledButton(onPressed: () => HomeShell.goTo(context, 0), child: const Text('Go to servers')),
             )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 24),

@@ -79,9 +79,7 @@ Widget _title(BuildContext context, Host h, String what) {
 
 Widget _connecting(BuildContext context, String? error, VoidCallback retry) {
   if (error != null) {
-    return Center(child: SingleChildScrollView(
-      child: EmptyState(icon: Icons.error_outline_rounded, title: 'Could not connect', body: error, action: OutlinedButton(onPressed: retry, child: const Text('Try again'))),
-    ));
+    return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not connect', body: error, action: OutlinedButton(onPressed: retry, child: const Text('Try again')));
   }
   return const Center(child: CircularProgressIndicator());
 }

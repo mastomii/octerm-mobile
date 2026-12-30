@@ -293,12 +293,12 @@ class FilePane extends StatelessWidget {
               ),
             Expanded(
               child: c.error != null && c.entries.isEmpty
-                  ? Center(child: SingleChildScrollView(child: EmptyState(
+                  ? EmptyState(
                       icon: Icons.error_outline_rounded,
                       title: 'Cannot open this folder',
                       body: c.error!,
                       action: OutlinedButton(onPressed: () => c.refresh().catchError((_) {}), child: const Text('Try again')),
-                    )))
+                    )
                   // A new folder cross-fades over the last one.
                   : FadeSwap(
                       id: c.path,

@@ -12,6 +12,8 @@ import '../ssh/session.dart';
 import '../theme.dart';
 import '../version.dart';
 import 'dialogs.dart';
+import 'host_form.dart';
+import 'servers_page.dart' show quickConnect;
 import 'lock_screen.dart';
 import 'sessions_page.dart';
 import 'keys_page.dart';
@@ -468,10 +470,10 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Fingerprints')),
       body: s.db.knownHosts.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.verified_user_rounded,
               title: 'No trusted servers yet',
-              body: 'When you connect to a server for the first time, you are asked to trust its key. Trusted keys are listed here.',
+              action: FilledButton(onPressed: () => quickConnect(context), child: const Text('Quick connect')),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
@@ -551,7 +553,11 @@ class HistoryPage extends StatelessWidget {
         ],
       ),
       body: s.db.logs.isEmpty
-          ? const EmptyState(icon: Icons.history_rounded, title: 'No sessions yet', body: 'Closed sessions are listed here with how long they lasted.')
+          ? EmptyState(
+              icon: Icons.history_rounded,
+              title: 'No closed sessions',
+              action: FilledButton(onPressed: () => quickConnect(context), child: const Text('Quick connect')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 24),
               children: [
@@ -582,26 +588,30 @@ class TunnelsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
+    void addTunnel() => Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => TunnelForm(pf: PortForward(id: newId('pf'), hostId: s.db.hosts.first.id))),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Tunnels')),
-      floatingActionButton: s.db.hosts.isEmpty
+      floatingActionButton: s.db.hosts.isEmpty || s.db.portForwards.isEmpty
           ? null
           : FloatingActionButton(
               heroTag: null,
               backgroundColor: p.accent,
               foregroundColor: p.onAccent,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TunnelForm(
-                    pf: PortForward(id: newId('pf'), hostId: s.db.hosts.first.id),
-                  ),
-                ),
-              ),
+              tooltip: 'New tunnel',
+              onPressed: addTunnel,
               child: const Icon(Icons.add_rounded),
             ),
       body: s.db.portForwards.isEmpty
-          ? const EmptyState(icon: Icons.swap_horiz_rounded, title: 'No tunnels', body: 'Local, remote and SOCKS forwards you set up in Octerm on your computer appear here.')
+          ? EmptyState(
+              icon: Icons.swap_horiz_rounded,
+              title: s.db.hosts.isEmpty ? 'Tunnels need a server' : 'No tunnels',
+              action: s.db.hosts.isEmpty
+                  ? FilledButton(onPressed: () => openHostForm(context), child: const Text('New server'))
+                  : FilledButton(onPressed: addTunnel, child: const Text('New tunnel')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 96),
               children: [

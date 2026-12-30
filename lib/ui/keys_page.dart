@@ -22,7 +22,7 @@ class KeysPage extends StatelessWidget {
     final keys = [...s.db.keys]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
       appBar: AppBar(title: const Text('Keys')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: keys.isEmpty ? null : FloatingActionButton.extended(
         heroTag: null,
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
@@ -31,7 +31,11 @@ class KeysPage extends StatelessWidget {
         onPressed: () => _add(context),
       ),
       body: keys.isEmpty
-          ? const EmptyState(icon: Icons.key_rounded, title: 'No keys yet', body: 'Generate an Ed25519 key here, or import one you already use (OpenSSH or PEM).')
+          ? EmptyState(
+              icon: Icons.key_rounded,
+              title: 'No keys yet',
+              action: FilledButton.icon(onPressed: () => _add(context), icon: const Icon(Icons.add_rounded), label: const Text('Add key')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 96),
               children: [
@@ -73,8 +77,8 @@ class KeysPage extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.auto_awesome_rounded),

@@ -54,6 +54,7 @@ class _ServersPageState extends State<ServersPage> {
     final groups = searching ? <Group>[] : (db.groups.where((g) => g.parent == groupId).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
     final current = db.group(groupId);
     final tags = s.allTags;
+    final empty = db.hosts.isEmpty && db.groups.isEmpty;
 
     return PopScope(
       canPop: !widget.active || groupId == null,
@@ -84,7 +85,7 @@ class _ServersPageState extends State<ServersPage> {
             const SizedBox(width: 4),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
+        floatingActionButton: empty ? null : FloatingActionButton.extended(
           heroTag: null,
           onPressed: () => _add(context),
           backgroundColor: p.accent,
@@ -94,13 +95,12 @@ class _ServersPageState extends State<ServersPage> {
         ),
         // Opening a group (or going back) cross-fades the list, and its rows ease in again.
         body: FadeSwap(
-          id: db.hosts.isEmpty && db.groups.isEmpty ? '-' : 'group:$groupId',
-          child: db.hosts.isEmpty && db.groups.isEmpty
+          id: empty ? '-' : 'group:$groupId',
+          child: empty
               ? EmptyState(
                   icon: Icons.dns_rounded,
                   title: 'No servers yet',
-                  body: 'Add a server to connect over SSH, or import a backup from Octerm on your computer (More → Import).',
-                  action: FilledButton.icon(onPressed: () => openHostForm(context), icon: const Icon(Icons.add_rounded), label: const Text('New server')),
+                  action: FilledButton.icon(onPressed: () => _add(context), icon: const Icon(Icons.add_rounded), label: const Text('Add server or group')),
                 )
               : ListView(
                   padding: const EdgeInsets.only(bottom: 96),
@@ -151,8 +151,8 @@ class _ServersPageState extends State<ServersPage> {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.dns_rounded),

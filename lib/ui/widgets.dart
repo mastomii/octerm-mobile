@@ -223,7 +223,7 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Entrance(
           lift: 20,

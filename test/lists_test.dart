@@ -6,6 +6,7 @@ import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ui/home.dart';
 import 'package:octerm_mobile/ui/lock_screen.dart';
+import 'package:octerm_mobile/ui/more_page.dart';
 import 'package:octerm_mobile/ui/servers_page.dart';
 
 class _Fixture extends AppState {
@@ -24,6 +25,35 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('empty lists keep their actions reachable in landscape', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(640, 320);
+    addTearDown(t.view.reset);
+    final state = _Fixture();
+    await _show(t, state, const HomeShell());
+    await t.tap(find.text('Sessions'));
+    await _settle(t);
+    await t.ensureVisible(find.text('Go to servers'));
+    await t.tap(find.text('Go to servers'));
+    await _settle(t);
+    await t.ensureVisible(find.text('Add server or group'));
+    await t.tap(find.text('Add server or group'));
+    await _settle(t);
+    expect(find.text('New group'), findsOneWidget);
+    expect(find.text('New server'), findsOneWidget);
+  });
+
+  testWidgets('tunnel creation offers the required server first', (t) async {
+    final state = _Fixture();
+    await _show(t, state, const TunnelsPage());
+    expect(find.text('New server'), findsOneWidget);
+    state.saveHost(Host(id: 'h', address: 'web.test'));
+    await _settle(t);
+    await t.tap(find.text('New tunnel'));
+    await t.pumpAndSettle();
+    expect(find.byType(TunnelForm), findsOneWidget);
+  });
+
   testWidgets('server actions scroll to Delete in landscape', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(640, 320);
