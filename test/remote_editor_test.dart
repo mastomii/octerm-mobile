@@ -44,6 +44,23 @@ Future<void> openEditor(WidgetTester t, _File file) async {
 }
 
 void main() {
+  testWidgets('typing during a delayed save leaves the new edit dirty', (t) async {
+    final file = _File([65]);
+    await openEditor(t, file);
+    await t.enterText(find.byType(TextField), 'B');
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Overwrite'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'C');
+    file.written.complete();
+    await t.pumpAndSettle();
+    expect(file.bytes, [66]);
+    expect(find.text('note •'), findsOneWidget);
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNotNull);
+  });
+
   testWidgets('invalid UTF-8 cannot be saved over the original', (t) async {
     await openEditor(t, _File([0xff, 0xfe]));
     expect(find.text('Only UTF-8 text files can be edited.'), findsOneWidget);

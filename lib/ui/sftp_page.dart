@@ -666,6 +666,12 @@ class _RemoteEditorState extends State<RemoteEditor> {
     _load();
   }
 
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final f = await widget.sftp.open(widget.path);
@@ -700,13 +706,17 @@ class _RemoteEditorState extends State<RemoteEditor> {
       action: 'Overwrite',
     );
     if (!ok || !mounted) return;
+    final snapshot = c.text;
     setState(() => saving = true);
     try {
       final f = await widget.sftp.open(widget.path, mode: SftpFileOpenMode.write | SftpFileOpenMode.truncate | SftpFileOpenMode.create);
-      await f.writeBytes(utf8.encode(hasBom ? '\uFEFF${c.text}' : c.text));
-      await f.close();
-      original = c.text;
-      if (mounted) toast(context, 'Saved');
+      try {
+        await f.writeBytes(utf8.encode(hasBom ? '\uFEFF$snapshot' : snapshot));
+      } finally {
+        await f.close();
+      }
+      original = snapshot;
+      if (mounted && c.text == snapshot) toast(context, 'Saved');
     } catch (e) {
       if (mounted) toast(context, 'Not saved: ${describeError(e)}');
     }
@@ -720,9 +730,9 @@ class _RemoteEditorState extends State<RemoteEditor> {
     final dirty = c.text != original;
     final name = widget.path.split('/').last;
     return PopScope(
-      canPop: !dirty,
+      canPop: !dirty && !saving,
       onPopInvokedWithResult: (did, _) async {
-        if (did) return;
+        if (did || saving) return;
         if (await confirmDiscard(context)) {
           original = c.text;
           if (context.mounted) Navigator.pop(context);
