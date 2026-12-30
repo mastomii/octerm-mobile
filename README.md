@@ -116,7 +116,12 @@ through your own Cloudflare account and end-to-end encrypted.
 
 ## Download
 
-**[Get it on Google Play](https://play.google.com/store/apps/details?id=id.mastomi.octerm)**: installs and updates like any other app. Android 7.0 or newer.
+**[Get it on Google Play](https://play.google.com/store/apps/details?id=id.mastomi.octerm)** for Android 7.0 or newer.
+
+When Google Play offers an update for your device, Octerm shows a reminder on the unlocked
+home screen when no terminal sessions are open. Choose **Open Google Play** to visit the store
+or **Not now** to dismiss it. Octerm remembers the version on this phone and only prompts
+again for a newer release.
 
 Or get `octerm-<version>-android.apk` from the [latest release](../../releases/latest), or
 [build it yourself](#building-from-source); allow installing from your browser or file manager when
@@ -131,8 +136,12 @@ installing the other.
 <summary><b>Servers</b></summary>
 <br />
 
-- Groups with inherited defaults (user, port, password, key, jump server), tags with filter chips,
-  search, sort, quick connect (`user@host:port`), duplicate.
+- Group servers, filter by tag, search, sort or duplicate a server. **Clear filters** brings
+  back the list when nothing matches.
+- Leave the port blank to inherit it from the group or use the app default. An explicit port
+  always takes precedence. Groups can also supply a username, password, key and jump server.
+- **Quick connect** accepts `user@host`, `user@host:port` and IPv6 addresses. Put brackets around
+  an IPv6 address when specifying a port, as in `ops@[2001:db8::1]:2222`.
 - Once a server has told Octerm its OS, its tile shows that OS's mark instead of initials (Ubuntu,
   Debian, Raspberry Pi OS, Fedora, Red Hat family, Arch, Manjaro, Alpine, openSUSE, NixOS, BSD,
   macOS, Windows, other Linux), drawn from the desktop's `osicon.rs`; the terminal header shows it
@@ -177,8 +186,11 @@ installing the other.
   folder (on Android 10 and older, all of shared storage once allowed). Files from anywhere else on
   the phone come in with **Upload from phone** (the system picker) and go out with **Save to phone**,
   so Octerm needs no "All files access".
-- **File manager:** server files only: built-in text editor (under 2 MB), save to phone, rename, copy
-  path, delete, new folder/file, upload.
+- **File manager** lets you edit UTF-8 text files under 2 MB on the server, save files to your
+  phone, rename items, copy paths and create files or folders. Uploads ask before replacing an
+  existing file. Renaming stops if another item already has the chosen name.
+- If a folder contains only hidden items, choose **Show hidden files** to see them. Hiding
+  files again removes them from the selection.
 </details>
 
 <details>
@@ -192,7 +204,9 @@ installing the other.
 - **Tunnels:** kept and editable; they run on the desktop.
 - **History:** closed sessions are logged with duration and bytes.
 - **Import & export:** reads Octerm desktop backups (Settings → Backup → Export, with "Include
-  secrets" for passwords and keys) and writes the same format back.
+  secrets" for passwords and keys) and writes the same format back. An import replaces items
+  with matching IDs. Octerm warns you if that would erase a saved password, private key or
+  passphrase. Importing a matching private key later restores it without changing server links.
 </details>
 
 <details>
@@ -224,6 +238,9 @@ there). On the phone, open **More → Sync**:
 3. Servers, groups, keys, trusted server keys, commands and tunnels come over and stay in step:
    changes go out 2 s after you make them, and the phone checks every minute and whenever the app
    comes back.
+
+If Octerm cannot open your local database, it pauses startup and sync to avoid sending accidental
+deletions to your other devices. Choose **Try again** to reopen the database.
 
 Lost every device? **Use the recovery key** (on the same screen) signs the phone in again, and can make it the
 main device. As on the desktop, only the main device adds devices, removes devices and makes a new
