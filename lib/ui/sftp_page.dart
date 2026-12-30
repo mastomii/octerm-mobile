@@ -655,12 +655,15 @@ class _SftpPageState extends State<SftpPage> {
             Text('${j.upload ? 'Upload' : 'Download'} ${j.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.text)),
             if (j.state == JobState.running) ...[
               const SizedBox(height: 4),
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: j.progress),
-                duration: Motion.medium,
-                curve: Motion.curve,
-                builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 3, borderRadius: BorderRadius.circular(2)),
-              ),
+              if (j.progress case final progress?)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: progress),
+                  duration: Motion.medium,
+                  curve: Motion.curve,
+                  builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 3, borderRadius: BorderRadius.circular(2)),
+                )
+              else
+                const LinearProgressIndicator(minHeight: 3),
               const SizedBox(height: 3),
             ],
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: j.state == JobState.failed ? p.red : p.faint)),

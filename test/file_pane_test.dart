@@ -12,7 +12,21 @@ import 'package:octerm_mobile/theme.dart';
 import 'package:octerm_mobile/ui/file_pane.dart';
 import 'package:octerm_mobile/ui/sftp_page.dart';
 
+class _Sftp extends Fake implements SftpClient {
+  @override
+  Future<String> absolute(String path) async => '/';
+
+  @override
+  Future<List<SftpName>> listdir(String path) async => [];
+
+  @override
+  Future<void> close() async {}
+}
+
 class _Client extends Fake implements SSHClient {
+  @override
+  Future<SftpClient> sftp() async => _Sftp();
+
   bool closed = false;
   @override
   Future<void> close() async => closed = true;
@@ -25,6 +39,9 @@ class _Connector extends Fake implements Connector {
 }
 
 class _State extends AppState {
+  @override
+  void holdFiles(bool open) => fileLinks += open ? 1 : -1;
+
   final connection = _Connector();
   @override
   Connector connector() => connection;
@@ -37,6 +54,28 @@ class _Fs extends Fake implements Fs {
 }
 
 void main() {
+  testWidgets('an unknown transfer size displays indeterminate progress', (t) async {
+    final state = _State()..connection.pending.complete(_Client());
+    await t.pumpWidget(AppScope(
+      state: state,
+      child: MaterialApp(theme: buildTheme(Brightness.light), home: SftpPage(host: Host.blank())),
+    ));
+    await t.pump();
+    final dynamic page = t.state(find.byType(SftpPage));
+    final Transfers transfers = page.transfers;
+    final job = TransferJob(upload: true, label: 'empty', targetDir: '/')..state = JobState.running;
+    transfers.jobs.add(job);
+    transfers.clearFinished();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, isNull);
+    job.total = 12;
+    job.done = 6;
+    transfers.clearFinished();
+    await t.pump();
+    expect(t.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 0.5);
+  });
+
   testWidgets('leaving Files while connecting releases a late SSH client', (t) async {
     final state = _State();
     await t.pumpWidget(AppScope(
