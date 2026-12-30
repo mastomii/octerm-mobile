@@ -118,7 +118,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         opacity: a,
         child: SlideTransition(
           position: Tween(begin: const Offset(0, 0.012), end: Offset.zero).animate(a),
-          child: IndexedStack(index: tab, children: const [ServersPage(), SessionsPage(), SnippetsPage(), MorePage()]),
+          child: IndexedStack(index: tab, children: [ServersPage(active: tab == 0), const SessionsPage(), const SnippetsPage(), const MorePage()]),
         ),
       ),
       bottomNavigationBar: NavigationBar(

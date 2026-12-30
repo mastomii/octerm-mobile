@@ -12,7 +12,8 @@ import 'widgets.dart';
 import 'brand.dart';
 
 class ServersPage extends StatefulWidget {
-  const ServersPage({super.key});
+  final bool active;
+  const ServersPage({super.key, this.active = true});
 
   @override
   State<ServersPage> createState() => _ServersPageState();
@@ -23,6 +24,13 @@ class _ServersPageState extends State<ServersPage> {
   String? groupId; // the group being browsed; null = top level
   String sort = 'name';
   String? tag;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Deleting a group (also via sync) must not leave new items under a missing parent.
+    groupId = AppScope.of(context).db.group(groupId)?.id;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,9 +56,9 @@ class _ServersPageState extends State<ServersPage> {
     final tags = s.allTags;
 
     return PopScope(
-      canPop: groupId == null,
+      canPop: !widget.active || groupId == null,
       onPopInvokedWithResult: (did, _) {
-        if (!did && groupId != null) setState(() => groupId = current?.parent);
+        if (!did && widget.active && groupId != null) setState(() => groupId = current?.parent);
       },
       child: Scaffold(
         appBar: AppBar(
