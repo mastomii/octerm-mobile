@@ -167,7 +167,7 @@ class Host {
   String get endpoint {
     final b = StringBuffer();
     if (username.isNotEmpty) b.write('$username@');
-    b.write(address);
+    b.write(address.contains(':') && !address.startsWith('[') && port != 22 && port != 0 ? '[$address]' : address);
     if (port != 22 && port != 0) b.write(':$port');
     return b.toString();
   }

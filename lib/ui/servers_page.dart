@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../main.dart';
@@ -436,29 +438,44 @@ void hostActions(BuildContext context, Host h) {
 Future<void> quickConnect(BuildContext context) async {
   final s = AppScope.read(context);
   final text = await promptText(context, title: 'Quick connect', label: 'user@host or user@host:port', action: 'Connect', keyboard: TextInputType.url);
-  if (text == null || text.trim().isEmpty || !context.mounted) return;
-  var t = text.trim();
-  if (t.startsWith('ssh ')) t = t.substring(4).trim();
-  var user = '';
-  var port = 22;
-  if (t.contains('@')) {
-    user = t.substring(0, t.lastIndexOf('@'));
-    t = t.substring(t.lastIndexOf('@') + 1);
-  }
-  final m = RegExp(r'^(.*):(\d+)$').firstMatch(t);
-  if (m != null && !m.group(1)!.contains(':')) {
-    t = m.group(1)!;
-    port = int.parse(m.group(2)!);
-  }
-  var h = s.db.hosts.where((x) => x.address == t && x.port == port && (user.isEmpty || x.username == user)).firstOrNull;
-  if (h == null) {
-    h = Host.blank()
-      ..address = t
-      ..port = port
-      ..username = user;
-    s.saveHost(h);
-  }
+  if (text == null || !context.mounted) return;
+  final h = quickConnectHost(s.db, text);
+  if (h == null) return toast(context, 'Enter a server address with an optional port from 1 to 65535.');
+  if (!s.db.hosts.contains(h)) s.saveHost(h);
   connect(context, h);
+}
+
+Host? quickConnectHost(Db db, String input) {
+  final text = input.trim().replaceFirst(RegExp(r'^ssh\s+'), '');
+  final at = text.lastIndexOf('@');
+  if (at == 0 || RegExp(r'\s').hasMatch(text)) return null;
+  final user = at < 0 ? '' : text.substring(0, at);
+  if (user.contains(':') || user.contains('/')) return null;
+  final target = text.substring(at + 1);
+  // Only a bracketed IPv6 literal can be followed by a separate port.
+  var address = target;
+  var port = 0;
+  if (target.startsWith('[') || target.indexOf(':') == target.lastIndexOf(':')) {
+    final parts = RegExp(r'^(?:\[([^\]]+)\]|([^:\[\]/?#]+))(?::([0-9]+))?$').firstMatch(target);
+    if (parts == null) return null;
+    address = parts[1] ?? parts[2]!;
+    if (parts[3] != null) {
+      port = int.tryParse(parts[3]!) ?? 0;
+      if (port < 1 || port > 65535) return null;
+    }
+  }
+  if ((address.contains(':') || target.startsWith('[')) && InternetAddress.tryParse(address)?.type != InternetAddressType.IPv6) return null;
+  final candidate = Host.blank()
+    ..address = address
+    ..port = port
+    ..username = user;
+  final targetHost = db.effective(candidate);
+  for (final h in db.hosts) {
+    if (h.address.toLowerCase() != address.toLowerCase()) continue;
+    final saved = db.effective(h);
+    if (saved.port == targetHost.port && (targetHost.username.isEmpty || saved.username == targetHost.username)) return h;
+  }
+  return candidate;
 }
 
 Future<void> editGroup(BuildContext context, Group g) async {
