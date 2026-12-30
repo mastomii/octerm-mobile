@@ -38,8 +38,8 @@
 
 <br />
 
-Octerm Mobile is the phone companion to [Octerm](https://github.com/mastomii/octerm) on Windows, version 0.1.0 like the
-desktop. It is a Flutter app with the same look (dark navy or warm light, mint accent), the same data
+Octerm Mobile 0.2.0 is the phone companion to [Octerm](https://github.com/mastomii/octerm) on Windows.
+It is a Flutter app with the same look (dark navy or warm light, mint accent), the same data
 model and the same sync, so a server added on one shows up on the other. There is no account: data
 stays on the phone, sealed with a key in the Android Keystore, and syncs only if you ask it to,
 through your own Cloudflare account and end-to-end encrypted.
