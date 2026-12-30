@@ -26,6 +26,19 @@ class PaneController extends ChangeNotifier {
 
   PaneController(this.fs, this.title);
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   List<FsEntry> get visible => entries.where((e) => showHidden || !e.name.startsWith('.')).toList();
   List<FsEntry> get selection => entries.where((e) => selected.contains(e.path)).toList();
   bool get selecting => selected.isNotEmpty;
@@ -44,6 +57,7 @@ class PaneController extends ChangeNotifier {
   }
 
   Future<void> open(String dir) async {
+    if (_disposed) return;
     loading = true;
     notifyListeners();
     try {

@@ -25,16 +25,40 @@ class _Link {
   SSHClient? client;
   SftpClient? sftp;
   AppState? _held;
+  bool _closed = false;
 
   Future<SftpClient> open(AppState s, Host h) async {
     close();
-    client = await s.connector().open(s.db.effective(h));
-    final sf = sftp = await client!.sftp();
-    _held = s..holdFiles(true);
-    return sf;
+    _closed = false;
+    try {
+      final ssh = await s.connector().open(s.db.effective(h), onClient: (c) {
+        if (_closed) {
+          c.close();
+        } else {
+          client = c;
+        }
+      });
+      if (_closed) {
+        ssh.close();
+        throw StateError('Closed');
+      }
+      client = ssh;
+      final sf = await ssh.sftp();
+      if (_closed) {
+        sf.close();
+        throw StateError('Closed');
+      }
+      sftp = sf;
+      _held = s..holdFiles(true);
+      return sf;
+    } catch (_) {
+      close();
+      rethrow;
+    }
   }
 
   void close() {
+    _closed = true;
     sftp?.close();
     client?.close();
     sftp = null;
@@ -215,8 +239,13 @@ class _FileManagerPageState extends State<FileManagerPage> {
     setState(() => busy = 'Downloading ${e.name}…');
     try {
       final f = await sftp.open(e.path);
-      final bytes = await f.readBytes();
-      await f.close();
+      final Uint8List bytes;
+      try {
+        bytes = await f.readBytes();
+      } finally {
+        await f.close();
+      }
+      if (!mounted) return;
       setState(() => busy = null);
       final uri = await FilePicker.saveFile(fileName: e.name, bytes: bytes);
       if (uri != null && mounted) toast(context, 'Saved ${e.name}');
