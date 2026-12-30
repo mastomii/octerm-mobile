@@ -72,8 +72,13 @@ class PaneController extends ChangeNotifier {
       selected.removeWhere((p) => !l.any((e) => e.path == p));
       error = null;
     } catch (e) {
-      // Keep the old listing; only a first failure shows as an error screen.
-      if (path.isEmpty) error = describeError(e);
+      // A failed navigation keeps the current folder. A failed refresh must
+      // not present stale entries as valid targets for destructive actions.
+      if (path.isEmpty || path == dir) {
+        entries = [];
+        selected.clear();
+        error = describeError(e);
+      }
       rethrow;
     } finally {
       loading = false;
@@ -220,7 +225,7 @@ class FilePane extends StatelessWidget {
                     onSelected: (v) async {
                       switch (v) {
                         case 'refresh':
-                          await _go(context, c.path);
+                          await c.refresh().catchError((_) {});
                         case 'home':
                           final home = await c.fs.home();
                           if (context.mounted) await _go(context, home);
@@ -249,10 +254,10 @@ class FilePane extends StatelessWidget {
                       if (local && c.fullAccess) ...[const PopupMenuItem(value: 'downloads', child: Text('Downloads')), const PopupMenuItem(value: 'storage', child: Text('Phone storage'))],
                       if (local) const PopupMenuItem(value: 'appdir', child: Text('Octerm folder')),
                       if (local && !c.fullAccess && c.canAsk) const PopupMenuItem(value: 'allow', child: Text('Allow access to phone storage')),
-                      PopupMenuItem(value: 'mkdir', enabled: c.path.isNotEmpty && !c.loading, child: const Text('New folder')),
+                      PopupMenuItem(value: 'mkdir', enabled: c.path.isNotEmpty && c.error == null && !c.loading, child: const Text('New folder')),
                       const PopupMenuItem(value: 'all', child: Text('Select all')),
                       PopupMenuItem(value: 'hidden', child: Text(c.showHidden ? 'Hide hidden files' : 'Show hidden files')),
-                      ...extraMenu,
+                      if (c.path.isNotEmpty && c.error == null && !c.loading) ...extraMenu,
                     ],
                   ),
                 ],
@@ -317,7 +322,12 @@ class FilePane extends StatelessWidget {
                                   ),
                                 ],
                               )
-                            : ListView.builder(padding: const EdgeInsets.only(bottom: 12), itemCount: items.length, itemBuilder: (_, i) => _row(context, p, items[i])),
+                            : ListView.builder(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.only(bottom: 12),
+                                itemCount: items.length,
+                                itemBuilder: (_, i) => _row(context, p, items[i]),
+                              ),
                       ),
                     ),
             ),

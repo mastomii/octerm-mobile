@@ -348,8 +348,8 @@ class _FileManagerPageState extends State<FileManagerPage> {
                 ),
               ],
             ),
-            floatingActionButton: c != null && !selecting
-                 ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null && c.path.isNotEmpty && !c.loading ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
+            floatingActionButton: c != null && c.error == null && !selecting
+                ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null && c.path.isNotEmpty && !c.loading ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
                 : null,
             bottomNavigationBar: Reveal(
                 child: c != null && selecting
@@ -456,7 +456,7 @@ class _SftpPageState extends State<SftpPage> {
     if (from == null || to == null || t == null) return;
     final items = from.selection;
     if (items.isEmpty) return;
-    if (to.path.isEmpty || to.loading) return;
+    if (to.path.isEmpty || to.error != null || to.loading) return;
     final dir = to.path;
     final replacements = items.where((e) => to.entries.any((x) => x.name == e.name)).map((e) => e.name).toSet();
     final clash = replacements.length;
@@ -601,7 +601,7 @@ class _SftpPageState extends State<SftpPage> {
     final one = items.length == 1 ? items.first : null;
     final up = localActive;
     final target = up ? remote : local;
-    final send = target != null && target.path.isNotEmpty && !target.loading ? _transfer : null;
+    final send = target != null && target.path.isNotEmpty && target.error == null && !target.loading ? _transfer : null;
     final icon = up ? Icons.upload_rounded : Icons.download_rounded;
     final label = up ? 'Upload' : 'Download';
     return _SelectionBar(c: a, actions: [

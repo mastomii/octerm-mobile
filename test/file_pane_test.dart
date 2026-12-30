@@ -51,6 +51,7 @@ class _State extends AppState {
 }
 
 class _Phone extends LocalFs {
+  bool denied = false;
   final ready = Completer<String>();
   final entries = <FsEntry>[];
 
@@ -58,7 +59,10 @@ class _Phone extends LocalFs {
   Future<String> home() => ready.future;
 
   @override
-  Future<List<FsEntry>> list(String dir) async => entries;
+  Future<List<FsEntry>> list(String dir) async {
+    if (denied) throw StateError('Permission denied');
+    return entries;
+  }
 }
 
 class _Fs extends Fake implements Fs {
@@ -68,6 +72,30 @@ class _Fs extends Fake implements Fs {
 }
 
 void main() {
+  testWidgets('a failed refresh removes stale actions and offers retry in place', (t) async {
+    final phone = _Phone();
+    phone.entries.add(const FsEntry(name: 'note', path: '/phone/note', isDir: false));
+    final c = PaneController(phone, 'Phone');
+    await c.open('/phone');
+    c.selectAll();
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(body: FilePane(c: c, onFileTap: (_) {})),
+    ));
+    await t.pumpAndSettle();
+    phone.denied = true;
+    await t.drag(find.text('note'), const Offset(0, 400));
+    await t.pumpAndSettle();
+    expect(c.selecting, isFalse);
+    expect(find.text('Permission denied'), findsOneWidget);
+    expect(find.text('Empty folder'), findsNothing);
+    phone.denied = false;
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('note'), findsOneWidget);
+    expect(c.path, '/phone');
+  });
+
   setUp(() {
     const paths = MethodChannel('plugins.flutter.io/path_provider');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) async => null);
