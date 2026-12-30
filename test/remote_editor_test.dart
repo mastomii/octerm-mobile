@@ -35,7 +35,7 @@ class _Server extends Fake implements SftpClient {
   Future<SftpFile> open(String path, {SftpFileOpenMode mode = SftpFileOpenMode.read}) async => file;
 }
 
-Future<void> openEditor(WidgetTester t, _File file) async {
+Future<void> _openEditor(WidgetTester t, _File file) async {
   await t.pumpWidget(AppScope(
     state: AppState(),
     child: MaterialApp(theme: buildTheme(Brightness.light), home: RemoteEditor(sftp: _Server(file), path: '/note')),
@@ -46,7 +46,7 @@ Future<void> openEditor(WidgetTester t, _File file) async {
 void main() {
   testWidgets('typing during a delayed save leaves the new edit dirty', (t) async {
     final file = _File([65]);
-    await openEditor(t, file);
+    await _openEditor(t, file);
     await t.enterText(find.byType(TextField), 'B');
     await t.pump();
     await t.tap(find.text('Save'));
@@ -62,14 +62,14 @@ void main() {
   });
 
   testWidgets('invalid UTF-8 cannot be saved over the original', (t) async {
-    await openEditor(t, _File([0xff, 0xfe]));
+    await _openEditor(t, _File([0xff, 0xfe]));
     expect(find.text('Only UTF-8 text files can be edited.'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('save preserves a UTF-8 byte order mark', (t) async {
     final file = _File([0xef, 0xbb, 0xbf, 65])..written.complete();
-    await openEditor(t, file);
+    await _openEditor(t, file);
     expect(find.text('A'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'B');
     await t.pump();
