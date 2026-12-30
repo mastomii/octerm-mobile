@@ -1,11 +1,22 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:octerm_mobile/lock.dart';
 import 'package:octerm_mobile/model.dart';
 import 'package:octerm_mobile/ui/lock_screen.dart';
 import 'package:octerm_mobile/ui/osicon.dart';
 import 'package:octerm_mobile/ui/widgets.dart';
+
+class _RetryAuth implements LocalAuthentication {
+  int prompts = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #authenticate) return Future.value(++prompts == 2);
+    return super.noSuchMethod(invocation);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -110,6 +121,28 @@ void main() {
       expect(lock.loaded, isTrue);
       expect(lock.locked, isFalse);
       expect(find.bySemanticsLabel('private content'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      lock.dispose();
+    });
+
+    testWidgets('biometric unlock can be retried after cancelling the first prompt', (t) async {
+      final auth = _RetryAuth();
+      final lock = AppLock(auth: auth)
+        ..mode = LockMode.biometric
+        ..locked = true;
+      await t.pumpWidget(MaterialApp(
+        builder: (context, child) => LockScope(lock: lock, child: LockGate(child: child!)),
+        home: const Scaffold(),
+      ));
+      await t.pump();
+      expect(t.widget<TextButton>(find.widgetWithText(TextButton, 'Unlock')).onPressed, isNull);
+      await t.pump(const Duration(milliseconds: 601));
+      expect(lock.locked, isTrue);
+      await t.tap(find.text('Unlock'));
+      await t.pump();
+      expect(auth.prompts, 2);
+      expect(lock.locked, isFalse);
+      await t.pump(const Duration(milliseconds: 601));
       await t.pumpWidget(const SizedBox());
       lock.dispose();
     });

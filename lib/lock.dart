@@ -205,6 +205,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       Future.delayed(const Duration(milliseconds: 600), () {
         authenticating = false;
         _leftAt = null;
+        if (hasListeners) notifyListeners();
       });
     }
   }
