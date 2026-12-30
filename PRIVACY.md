@@ -1,6 +1,6 @@
 # Octerm Mobile privacy policy
 
-Last updated: 15 December 2026
+Last updated: 30 December 2026
 
 Octerm Mobile is an SSH client. It has no account, no ads and no analytics, and the developer
 receives no data from it.
@@ -18,6 +18,8 @@ Android Keystore. Removing the app removes them.
   own Cloudflare account, set up from Octerm on your computer. Every item is encrypted on the phone
   before it is sent; the sync server stores ciphertext it cannot read, plus each device's name.
 - **Files** you upload or download move between your phone and your server only.
+- **Update checks** ask Google Play whether an update is available. Octerm saves the last
+  version it announced only on your phone so you see the reminder once per release.
 
 ## Permissions
 
