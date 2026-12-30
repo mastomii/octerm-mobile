@@ -70,6 +70,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   (int, int) syncLast = (0, 0); // pulled, pushed
   List<SyncDevice> syncDevices = [];
   bool syncDevicesLoaded = false;
+  bool syncDevicesFailed = false;
+  int _deviceRequest = 0;
 
   /// The protocol version the sync server runs; 0 until known. Below [syncWantVersion] it lacks
   /// the main device, token rotation, main-device-only pairing or the post-quantum pairing
@@ -256,23 +258,27 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> loadDevices() async {
     final st = sync;
     if (st == null) return;
+    final request = ++_deviceRequest;
+    bool stale() => sync != st || request != _deviceRequest;
+    syncDevicesLoaded = false;
+    syncDevicesFailed = false;
+    // Also called during SyncPage.initState.
+    scheduleMicrotask(notifyListeners);
     try {
       final devices = await listDevices(st.worker);
-      if (sync != st) return;
+      if (stale()) return;
       final version = await st.worker.version();
-      if (sync != st) return;
+      if (stale()) return;
       syncDevices = devices;
       syncServerVersion = version;
+      syncDevicesLoaded = true;
     } on SyncUnauthorized {
-      if (sync != st) return;
+      if (stale()) return;
       await _signedOut('This phone was removed from sync. Your data here is kept.');
-      notifyListeners();
-      return;
-    } catch (e) {
-      if (sync != st) return;
-      syncError = '$e';
+    } catch (_) {
+      if (stale()) return;
+      syncDevicesFailed = true;
     }
-    syncDevicesLoaded = true;
     notifyListeners();
   }
 
@@ -288,8 +294,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// True when this phone may remove other devices and renew the recovery key. On an old server
   /// without a main device every device may, as before.
   bool get syncIsMain {
+    if (!syncDevicesLoaded || syncDevices.isEmpty) return false;
     final m = syncMain;
-    return m == null || m.id == sync?.deviceId;
+    return m == null ? syncServerVersion > 0 && syncServerVersion < syncWantVersion : m.id == sync?.deviceId;
   }
 
   Settings get settings => db.settings;

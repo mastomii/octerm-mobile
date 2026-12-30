@@ -168,13 +168,20 @@ class _SyncPageState extends State<SyncPage> {
           curve: Motion.curve,
           alignment: Alignment.topCenter,
           child: Column(children: [
-            if (!s.syncDevicesLoaded)
+            if (s.syncDevicesFailed || (s.syncDevicesLoaded && s.syncDevices.isEmpty))
+              Tile(
+                child: Row(children: [
+                  Expanded(child: Text(s.syncDevicesFailed ? 'Could not load devices.' : 'No devices listed.')),
+                  TextButton(onPressed: s.loadDevices, child: Text(s.syncDevicesFailed ? 'Retry' : 'Refresh')),
+                ]),
+              )
+            else if (!s.syncDevicesLoaded)
               const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
             else
               for (final (i, d) in s.syncDevices.indexed) Entrance(key: ValueKey(d.id), index: i, child: _device(context, d, me: d.id == st.deviceId, iAmMain: s.syncIsMain, hasMain: s.syncMain != null)),
           ]),
         ),
-        if (s.syncDevicesLoaded && !s.syncIsMain)
+        if (s.syncDevicesLoaded && s.syncMain != null && !s.syncIsMain)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
@@ -192,14 +199,6 @@ class _SyncPageState extends State<SyncPage> {
             label: const Text('Add a device'),
           ),
         ),
-        if (s.syncDevicesLoaded && !s.syncIsMain)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: Text(
-              'Only the main device${s.syncMain == null ? '' : ', ${s.syncMain!.name},'} can add devices. Or restore the new device with your recovery key.',
-              style: TextStyle(color: p.faint, fontSize: 12),
-            ),
-          ),
         const SectionLabel('Recovery key'),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -215,11 +214,6 @@ class _SyncPageState extends State<SyncPage> {
             child: Text(renewing ? 'Making a new key…' : 'Make a new recovery key'),
           ),
         ),
-        if (!s.syncIsMain)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: Text('Only the main device can make a new recovery key.', style: TextStyle(color: p.faint, fontSize: 12)),
-          ),
         const SizedBox(height: 24),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
