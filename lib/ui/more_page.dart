@@ -383,15 +383,23 @@ class BackupPage extends StatelessWidget {
       return toast(context, 'No servers, keys or commands in that file.');
     }
     // Items with an ID that is already here are replaced by the file's version: say so first.
-    int overlap<T>(List<T> mine, List<T> theirs, String Function(T) id) {
-      final ids = {for (final m in mine) id(m)};
-      return theirs.where((t) => ids.contains(id(t))).length;
+    var clearsSecrets = false;
+    int overlap<T extends Object>(List<T> mine, List<T> theirs, String Function(T) id, [bool Function(T, T)? clears]) {
+      final existing = {for (final m in mine) id(m): m};
+      var count = 0;
+      for (final item in theirs) {
+        final old = existing[id(item)];
+        if (old == null) continue;
+        if (clears?.call(old, item) == true) clearsSecrets = true;
+        count++;
+      }
+      return count;
     }
 
     final replaced =
-        overlap(s.db.hosts, other.hosts, (x) => x.id) +
-        overlap(s.db.groups, other.groups, (x) => x.id) +
-        overlap(s.db.keys, other.keys, (x) => x.id) +
+        overlap(s.db.hosts, other.hosts, (x) => x.id, (a, b) => a.password.isNotEmpty && b.password.isEmpty) +
+        overlap(s.db.groups, other.groups, (x) => x.id, (a, b) => a.password.isNotEmpty && b.password.isEmpty) +
+        overlap(s.db.keys, other.keys, (x) => x.id, (a, b) => (a.private.isNotEmpty && b.private.isEmpty) || (a.passphrase.isNotEmpty && b.passphrase.isEmpty)) +
         overlap(s.db.knownHosts, other.knownHosts, (x) => x.id) +
         overlap(s.db.snippets, other.snippets, (x) => x.id) +
         overlap(s.db.portForwards, other.portForwards, (x) => x.id);
@@ -400,8 +408,9 @@ class BackupPage extends StatelessWidget {
         !await confirm(
           context,
           title: 'Replace $replaced item${replaced == 1 ? '' : 's'}?',
-          body: 'The file has $total item${total == 1 ? '' : 's'}. $replaced of them are already on this phone and will be replaced by the version in the file; the rest are added.',
-          action: 'Import',
+          body: 'The backup will replace $replaced existing item${replaced == 1 ? '' : 's'} and add ${total - replaced}.'
+              '${clearsSecrets ? '\n\nThis will erase saved passwords, private keys or passphrases missing from the backup.' : ''}',
+          action: clearsSecrets ? 'Replace anyway' : 'Import',
         )) {
       return;
     }
