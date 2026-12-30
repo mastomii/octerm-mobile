@@ -406,7 +406,6 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   testWidgets('write screenshots and Play graphics', (t) async {
-    holdSplash.value = false;
     await t.runAsync(_loadFonts);
     // No wakelock in a test: answer its channel with an empty success.
     t.binding.defaultBinaryMessenger.setMockMessageHandler(

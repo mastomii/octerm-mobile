@@ -42,7 +42,11 @@ class _TerminalPageState extends State<TerminalPage> {
 
   bool _leaving = false;
 
-  void _switch(TermSession t) => setState(() => cur = t);
+  void _switch(TermSession t) {
+    if (cur == t) return;
+    controller.clearSelection();
+    cur = t;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +67,7 @@ class _TerminalPageState extends State<TerminalPage> {
         }
         return Scaffold(backgroundColor: Pal.of(context).window);
       }
-      cur = s.sessions.last;
+      _switch(s.sessions.last);
     }
     final scheme = schemeFor(cur.host.colorScheme.isNotEmpty ? cur.host.colorScheme : s.settings.scheme, Theme.of(context).brightness);
     final bg = Color(0xFF000000 | scheme.bg);
@@ -124,7 +128,7 @@ class _TerminalPageState extends State<TerminalPage> {
                             visualDensity: VisualDensity.compact,
                             showCheckmark: false,
                             selected: t == cur,
-                            onSelected: (_) => _switch(t),
+                            onSelected: (_) => setState(() => _switch(t)),
                             avatar: Dot(t.live ? p.green : (t.state == SessionState.connecting ? p.amber : p.faint), size: 7),
                             label: Text(t.host.displayLabel),
                           ),

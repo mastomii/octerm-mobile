@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -25,16 +26,40 @@ class _Link {
   SSHClient? client;
   SftpClient? sftp;
   AppState? _held;
+  bool _closed = false;
 
   Future<SftpClient> open(AppState s, Host h) async {
     close();
-    client = await s.connector().open(s.db.effective(h));
-    final sf = sftp = await client!.sftp();
-    _held = s..holdFiles(true);
-    return sf;
+    _closed = false;
+    try {
+      final ssh = await s.connector().open(s.db.effective(h), onClient: (c) {
+        if (_closed) {
+          c.close();
+        } else {
+          client = c;
+        }
+      });
+      if (_closed) {
+        ssh.close();
+        throw StateError('Closed');
+      }
+      client = ssh;
+      final sf = await ssh.sftp();
+      if (_closed) {
+        sf.close();
+        throw StateError('Closed');
+      }
+      sftp = sf;
+      _held = s..holdFiles(true);
+      return sf;
+    } catch (_) {
+      close();
+      rethrow;
+    }
   }
 
   void close() {
+    _closed = true;
     sftp?.close();
     client?.close();
     sftp = null;
@@ -47,8 +72,8 @@ class _Link {
 Widget _title(BuildContext context, Host h, String what) {
   final p = Pal.of(context);
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(h.displayLabel, style: const TextStyle(fontFamily: 'SpaceGrotesk', fontSize: 17, fontWeight: FontWeight.w600)),
-    Text(what, style: TextStyle(fontSize: 12, color: p.dim)),
+    Text(h.displayLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'SpaceGrotesk', fontSize: 17, fontWeight: FontWeight.w600)),
+    Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.dim)),
   ]);
 }
 
@@ -111,8 +136,12 @@ class _SelectionBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
       child: Row(children: [
         IconButton(tooltip: 'Clear selection', icon: const Icon(Icons.close_rounded), onPressed: c.clearSelection),
-        Text('${c.selected.length} selected', style: TextStyle(fontWeight: FontWeight.w600, color: p.text)),
-        const Spacer(),
+        Expanded(child: Text(
+          '${c.selected.length} selected',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: FontWeight.w600, color: p.text),
+        )),
         ...actions,
       ]),
     );
@@ -215,8 +244,13 @@ class _FileManagerPageState extends State<FileManagerPage> {
     setState(() => busy = 'Downloading ${e.name}…');
     try {
       final f = await sftp.open(e.path);
-      final bytes = await f.readBytes();
-      await f.close();
+      final Uint8List bytes;
+      try {
+        bytes = await f.readBytes();
+      } finally {
+        await f.close();
+      }
+      if (!mounted) return;
       setState(() => busy = null);
       final uri = await FilePicker.saveFile(fileName: e.name, bytes: bytes);
       if (uri != null && mounted) toast(context, 'Saved ${e.name}');
@@ -229,21 +263,34 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
   Future<void> _upload() async {
     final c = pane!;
-    final files = await FilePicker.pickFiles(dialogTitle: 'Upload to ${c.path}');
-    if (files.isEmpty) return;
+    final dir = c.path;
+    final fs = c.fs as RemoteFs;
+    final files = await FilePicker.pickFiles(dialogTitle: 'Upload to $dir');
+    if (files.isEmpty || !mounted) return;
     for (final pf in files) {
+      if (!mounted) return;
       setState(() => busy = 'Uploading ${pf.name}…');
       try {
-        final data = await pf.xFile.readAsBytes();
-        final f = await sftp.open(c.fs.join(c.path, pf.name), mode: SftpFileOpenMode.create | SftpFileOpenMode.write | SftpFileOpenMode.truncate);
-        await f.writeBytes(data);
-        await f.close();
+        final path = fs.join(dir, pf.name);
+        final existing = await fs.stat(path);
+        if (!mounted) return;
+        if (existing != null) {
+          final ok = await confirm(context, title: 'Replace “${pf.name}”?', body: 'The file in $dir will be overwritten.', action: 'Replace');
+          if (!ok || !mounted) continue;
+        }
+        final f = await fs.openUpload(path, replace: existing != null);
+        try {
+          await f.write(pf.xFile.openRead().map(Uint8List.fromList)).done;
+        } finally {
+          await f.close();
+        }
       } catch (e) {
         if (mounted) toast(context, 'Could not upload ${pf.name}: ${describeError(e)}');
       }
     }
-    if (mounted) setState(() => busy = null);
-    await c.refresh().catchError((_) {});
+    if (!mounted) return;
+    setState(() => busy = null);
+    if (c.path == dir) await c.refresh().catchError((_) {});
   }
 
   Future<void> _newFile() async {
@@ -299,8 +346,8 @@ class _FileManagerPageState extends State<FileManagerPage> {
                 ),
               ],
             ),
-            floatingActionButton: c != null && !selecting
-                ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
+            floatingActionButton: c != null && c.error == null && !selecting
+                ? FloatingActionButton(heroTag: null, backgroundColor: p.accent, foregroundColor: p.onAccent, onPressed: busy == null && c.path.isNotEmpty && !c.loading ? _upload : null, tooltip: 'Upload from phone', child: const Icon(Icons.upload_rounded))
                 : null,
             bottomNavigationBar: Reveal(
                 child: c != null && selecting
@@ -407,7 +454,10 @@ class _SftpPageState extends State<SftpPage> {
     if (from == null || to == null || t == null) return;
     final items = from.selection;
     if (items.isEmpty) return;
-    final clash = items.where((e) => to.entries.any((x) => x.name == e.name)).length;
+    if (to.path.isEmpty || to.error != null || to.loading) return;
+    final dir = to.path;
+    final replacements = items.where((e) => to.entries.any((x) => x.name == e.name)).map((e) => e.name).toSet();
+    final clash = replacements.length;
     if (clash > 0) {
       final ok = await confirm(
         context,
@@ -415,10 +465,10 @@ class _SftpPageState extends State<SftpPage> {
         body: 'Something with the same name is already in ${to.path}. Files there are overwritten; folders are merged.',
         action: 'Replace',
       );
-      if (!ok) return;
+      if (!ok || !mounted) return;
     }
     final label = items.length == 1 ? items.first.name : '${items.length} items';
-    t.add(TransferJob(upload: localActive, label: label, targetDir: to.path), items);
+    t.add(TransferJob(upload: localActive, label: label, targetDir: dir, replacements: replacements), items);
     from.clearSelection();
     setState(() => showJobs = true);
   }
@@ -484,7 +534,12 @@ class _SftpPageState extends State<SftpPage> {
             ),
             bottomNavigationBar: SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Reveal(child: transfers != null && transfers!.jobs.isNotEmpty ? _jobsBar(p, transfers!) : null),
+                Reveal(child: transfers != null && transfers!.jobs.isNotEmpty
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: size.height / 3),
+                        child: SingleChildScrollView(child: _jobsBar(p, transfers!)),
+                      )
+                    : null),
                 Reveal(child: a != null && selecting ? _selectionBar(p, a) : null),
               ]),
             ),
@@ -507,9 +562,11 @@ class _SftpPageState extends State<SftpPage> {
             onFileTap: r.toggle,
           );
     return LayoutBuilder(builder: (context, box) {
-      final extent = side ? box.maxWidth : box.maxHeight;
       const grip = 14.0;
-      final first = ((extent - grip) * split).clamp(120.0, extent - grip - 120.0);
+      final minimum = side ? 148.0 : 120.0;
+      final available = side ? box.maxWidth : box.maxHeight;
+      final extent = max(available, minimum * 2 + grip);
+      final first = ((extent - grip) * split).clamp(minimum, extent - grip - minimum);
       final handle = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onDoubleTap: () => setState(() => split = 0.5),
@@ -528,7 +585,12 @@ class _SftpPageState extends State<SftpPage> {
         ),
       );
       final children = [SizedBox(width: side ? first : null, height: side ? null : first, child: localPane), handle, Expanded(child: remotePane)];
-      return side ? Row(children: children) : Column(children: children);
+      final panes = side ? Row(children: children) : Column(children: children);
+      if (extent == available) return panes;
+      return SingleChildScrollView(
+        scrollDirection: side ? Axis.horizontal : Axis.vertical,
+        child: SizedBox(width: side ? extent : null, height: side ? null : extent, child: panes),
+      );
     });
   }
 
@@ -536,6 +598,10 @@ class _SftpPageState extends State<SftpPage> {
     final items = a.selection;
     final one = items.length == 1 ? items.first : null;
     final up = localActive;
+    final target = up ? remote : local;
+    final send = target != null && target.path.isNotEmpty && target.error == null && !target.loading ? _transfer : null;
+    final icon = up ? Icons.upload_rounded : Icons.download_rounded;
+    final label = up ? 'Upload' : 'Download';
     return _SelectionBar(c: a, actions: [
       if (one != null) IconButton(tooltip: 'Rename', icon: const Icon(Icons.drive_file_rename_outline_rounded), onPressed: () => _renameEntry(context, a, one)),
       if (one != null && !up && !one.isDir && one.size < 2 * 1024 * 1024)
@@ -546,11 +612,10 @@ class _SftpPageState extends State<SftpPage> {
         ),
       IconButton(tooltip: 'Delete', icon: Icon(Icons.delete_outline_rounded, color: p.red), onPressed: () => _deleteEntries(context, a, items)),
       const SizedBox(width: 4),
-      FilledButton.icon(
-        onPressed: remote == null ? null : _transfer,
-        icon: Icon(up ? Icons.upload_rounded : Icons.download_rounded, size: 18),
-        label: Text(up ? 'Upload' : 'Download'),
-      ),
+      if (MediaQuery.sizeOf(context).width < 420 || MediaQuery.textScalerOf(context).scale(14) > 18)
+        IconButton.filled(onPressed: send, tooltip: label, icon: Icon(icon))
+      else
+        FilledButton.icon(onPressed: send, icon: Icon(icon, size: 18), label: Text(label)),
     ]);
   }
 
@@ -610,12 +675,15 @@ class _SftpPageState extends State<SftpPage> {
             Text('${j.upload ? 'Upload' : 'Download'} ${j.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.text)),
             if (j.state == JobState.running) ...[
               const SizedBox(height: 4),
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: j.progress),
-                duration: Motion.medium,
-                curve: Motion.curve,
-                builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 3, borderRadius: BorderRadius.circular(2)),
-              ),
+              if (j.progress case final progress?)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: progress),
+                  duration: Motion.medium,
+                  curve: Motion.curve,
+                  builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 3, borderRadius: BorderRadius.circular(2)),
+                )
+              else
+                const LinearProgressIndicator(minHeight: 3),
               const SizedBox(height: 3),
             ],
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: j.state == JobState.failed ? p.red : p.faint)),
@@ -639,6 +707,7 @@ class RemoteEditor extends StatefulWidget {
 class _RemoteEditorState extends State<RemoteEditor> {
   final c = TextEditingController();
   String original = '';
+  bool hasBom = false;
   bool loading = true;
   bool saving = false;
   String? error;
@@ -649,17 +718,31 @@ class _RemoteEditorState extends State<RemoteEditor> {
     _load();
   }
 
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final f = await widget.sftp.open(widget.path);
-      final bytes = await f.readBytes();
-      await f.close();
-      if (bytes.take(8000).contains(0)) {
-        setState(() => error = 'This looks like a binary file.');
+      final Uint8List bytes;
+      try {
+        bytes = await f.readBytes();
+      } finally {
+        await f.close();
+      }
+      if (!mounted) return;
+      if (bytes.contains(0)) {
+        error = 'This looks like a binary file.';
       } else {
-        original = utf8.decode(bytes, allowMalformed: true);
+        hasBom = bytes.length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
+        original = utf8.decode(bytes);
         c.text = original;
       }
+    } on FormatException {
+      error = 'Only UTF-8 text files can be edited.';
     } catch (e) {
       error = describeError(e);
     }
@@ -675,13 +758,17 @@ class _RemoteEditorState extends State<RemoteEditor> {
       action: 'Overwrite',
     );
     if (!ok || !mounted) return;
+    final snapshot = c.text;
     setState(() => saving = true);
     try {
       final f = await widget.sftp.open(widget.path, mode: SftpFileOpenMode.write | SftpFileOpenMode.truncate | SftpFileOpenMode.create);
-      await f.writeBytes(Uint8List.fromList(utf8.encode(c.text)));
-      await f.close();
-      original = c.text;
-      if (mounted) toast(context, 'Saved');
+      try {
+        await f.writeBytes(utf8.encode(hasBom ? '\uFEFF$snapshot' : snapshot));
+      } finally {
+        await f.close();
+      }
+      original = snapshot;
+      if (mounted && c.text == snapshot) toast(context, 'Saved');
     } catch (e) {
       if (mounted) toast(context, 'Not saved: ${describeError(e)}');
     }
@@ -695,9 +782,9 @@ class _RemoteEditorState extends State<RemoteEditor> {
     final dirty = c.text != original;
     final name = widget.path.split('/').last;
     return PopScope(
-      canPop: !dirty,
+      canPop: !dirty && !saving,
       onPopInvokedWithResult: (did, _) async {
-        if (did) return;
+        if (did || saving) return;
         if (await confirmDiscard(context)) {
           original = c.text;
           if (context.mounted) Navigator.pop(context);

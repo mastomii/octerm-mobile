@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import 'background.dart';
@@ -14,12 +15,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final Store _store = Store();
   Db db = Db();
   bool loaded = false;
+  bool loadFailed = false;
+  bool _loading = false;
   final List<TermSession> sessions = [];
   late SessionUi ui;
 
   Future<void> load() async {
-    db = await _store.open();
-    sync = SyncState.fromJson(await _store.readSync());
+    if (loaded || _loading) return;
+    _loading = true;
+    if (loadFailed) {
+      loadFailed = false;
+      notifyListeners();
+    }
+    try {
+      final local = await _store.open();
+      final checkpoint = SyncState.fromJson(await _store.readSync());
+      // An empty replacement would tell the server to delete every previously synced item.
+      if (local == null && checkpoint != null && checkpoint.hashes.isNotEmpty) {
+        throw StateError('Missing local database');
+      }
+      db = local ?? Db();
+      sync = checkpoint;
+    } catch (_) {
+      loadFailed = true;
+      notifyListeners();
+      return;
+    } finally {
+      _loading = false;
+    }
     loaded = true;
     notifyListeners();
     WidgetsBinding.instance.addObserver(this);
@@ -30,7 +53,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Call after changing `db`.
   void changed() {
     notifyListeners();
-    unawaited(_store.save(db));
+    unawaited(_store.save(db).catchError((_) {
+      onNotice?.call('Could not save changes on this phone.');
+    }));
     _afterSave();
   }
 
@@ -45,6 +70,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   (int, int) syncLast = (0, 0); // pulled, pushed
   List<SyncDevice> syncDevices = [];
   bool syncDevicesLoaded = false;
+  bool syncDevicesFailed = false;
+  int _deviceRequest = 0;
 
   /// The protocol version the sync server runs; 0 until known. Below [syncWantVersion] it lacks
   /// the main device, token rotation, main-device-only pairing or the post-quantum pairing
@@ -97,19 +124,28 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final out = await syncCycle(st.worker, st.key, syncItems(db), st.cursor, st.hashes);
       if (sync != st) return; // turned off meanwhile
       final n = applyChanges(db, out.changes);
+      // A retry may already have the pulled items in memory after a failed save.
+      if (n > 0 || !mapEquals(st.hashes, out.hashes)) {
+        await _store.save(db);
+        if (sync != st) return;
+      }
+      final lastOk = nowMs();
+      await _store.writeSync(st.toJson()
+        ..['cursor'] = out.cursor
+        ..['hashes'] = out.hashes
+        ..['last_ok'] = lastOk);
+      if (sync != st) return;
       st.cursor = out.cursor;
       st.hashes = out.hashes;
-      st.lastOk = nowMs();
+      st.lastOk = lastOk;
       syncLast = (out.pulled, out.pushed);
       syncError = '';
-      await _store.writeSync(st.toJson());
-      if (n > 0) {
-        unawaited(_store.save(db));
-      }
       await _rotateTokenIfDue(st);
     } on SyncUnauthorized {
+      if (sync != st) return;
       await _signedOut('This phone was removed from sync. Your data here is kept.');
     } catch (e) {
+      if (sync != st) return;
       syncError = '$e';
       _syncNext = DateTime.now().add(const Duration(seconds: 30));
     } finally {
@@ -161,7 +197,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     sync = st;
     syncError = '';
     syncDevicesLoaded = false;
-    await _store.writeSync(st.toJson());
+    try {
+      await _store.writeSync(st.toJson());
+    } catch (_) {
+      if (sync == st) sync = null;
+      rethrow;
+    }
+    if (sync != st) return;
     _syncNext = DateTime.now();
     notifyListeners();
     unawaited(loadDevices());
@@ -176,6 +218,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } on SyncUnauthorized {
       // Already removed on the server.
     }
+    if (sync != st) return;
     sync = null;
     syncDevices = [];
     syncDevicesLoaded = false;
@@ -186,6 +229,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Quit: closes every session (so each lands in History), saves, and ends the app.
   Future<void> quit() async {
+    if (!loaded) return Background.exit();
     for (final x in [...sessions]) {
       closeSession(x);
     }
@@ -214,15 +258,27 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> loadDevices() async {
     final st = sync;
     if (st == null) return;
+    final request = ++_deviceRequest;
+    bool stale() => sync != st || request != _deviceRequest;
+    syncDevicesLoaded = false;
+    syncDevicesFailed = false;
+    // Also called during SyncPage.initState.
+    scheduleMicrotask(notifyListeners);
     try {
-      syncDevices = await listDevices(st.worker);
-      syncServerVersion = await st.worker.version();
+      final devices = await listDevices(st.worker);
+      if (stale()) return;
+      final version = await st.worker.version();
+      if (stale()) return;
+      syncDevices = devices;
+      syncServerVersion = version;
+      syncDevicesLoaded = true;
     } on SyncUnauthorized {
+      if (stale()) return;
       await _signedOut('This phone was removed from sync. Your data here is kept.');
-    } catch (e) {
-      syncError = '$e';
+    } catch (_) {
+      if (stale()) return;
+      syncDevicesFailed = true;
     }
-    syncDevicesLoaded = true;
     notifyListeners();
   }
 
@@ -238,8 +294,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// True when this phone may remove other devices and renew the recovery key. On an old server
   /// without a main device every device may, as before.
   bool get syncIsMain {
+    if (!syncDevicesLoaded || syncDevices.isEmpty) return false;
     final m = syncMain;
-    return m == null || m.id == sync?.deviceId;
+    return m == null ? syncServerVersion > 0 && syncServerVersion < syncWantVersion : m.id == sync?.deviceId;
   }
 
   Settings get settings => db.settings;

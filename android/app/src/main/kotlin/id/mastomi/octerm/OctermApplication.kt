@@ -4,9 +4,12 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.UpdateAvailability
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -58,6 +61,24 @@ class OctermApplication : Application() {
             DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "main")
         )
         FlutterEngineCache.getInstance().put(ENGINE, engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "octerm/updates").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "check" -> {
+                    try {
+                        AppUpdateManagerFactory.create(this).appUpdateInfo.addOnCompleteListener { task ->
+                            val info = if (task.isSuccessful) task.result else null
+                            result.success(info?.takeIf {
+                                it.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE
+                            }?.availableVersionCode())
+                        }
+                    } catch (_: Exception) {
+                        result.success(null) // Google Play is optional.
+                    }
+                }
+                "open" -> result.success(openPlayStore())
+                else -> result.notImplemented()
+            }
+        }
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -80,5 +101,18 @@ class OctermApplication : Application() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun openPlayStore(): Boolean {
+        val url = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        for (target in listOf("com.android.vending", null)) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url).setPackage(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: Exception) {
+                // Fall back to the browser if the Play Store app is unavailable.
+            }
+        }
+        return false
     }
 }

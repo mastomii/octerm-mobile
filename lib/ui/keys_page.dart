@@ -22,7 +22,7 @@ class KeysPage extends StatelessWidget {
     final keys = [...s.db.keys]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
       appBar: AppBar(title: const Text('Keys')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: keys.isEmpty ? null : FloatingActionButton.extended(
         heroTag: null,
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
@@ -31,7 +31,11 @@ class KeysPage extends StatelessWidget {
         onPressed: () => _add(context),
       ),
       body: keys.isEmpty
-          ? const EmptyState(icon: Icons.key_rounded, title: 'No keys yet', body: 'Generate an Ed25519 key here, or import one you already use (OpenSSH or PEM).')
+          ? EmptyState(
+              icon: Icons.key_rounded,
+              title: 'No keys yet',
+              action: FilledButton.icon(onPressed: () => _add(context), icon: const Icon(Icons.add_rounded), label: const Text('Add key')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 96),
               children: [
@@ -73,8 +77,8 @@ class KeysPage extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.auto_awesome_rounded),
@@ -185,6 +189,7 @@ class _ImportKeyPageState extends State<ImportKeyPage> {
               alignLabelWithHint: true,
               hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…',
               suffixIcon: IconButton(
+                tooltip: 'Paste private key',
                 icon: const Icon(Icons.content_paste_rounded),
                 onPressed: () async {
                   final d = await Clipboard.getData('text/plain');
@@ -219,9 +224,17 @@ class _ImportKeyPageState extends State<ImportKeyPage> {
     final s = AppScope.read(context);
     try {
       final k = importKey(text.text, label: label.text.trim(), passphrase: pass.text, savePassphrase: savePass);
-      if (s.db.keys.any((x) => x.fingerprint == k.fingerprint)) {
+      final matches = s.db.keys.where((x) => x.fingerprint == k.fingerprint);
+      if (matches.any((x) => x.private.isNotEmpty)) {
         setState(() => error = 'This key is already in your list.');
         return;
+      }
+      // A backup without secrets still links hosts and groups to the public key's ID.
+      final placeholder = matches.firstOrNull;
+      if (placeholder != null) {
+        k.id = placeholder.id;
+        k.created = placeholder.created;
+        if (placeholder.label.isNotEmpty) k.label = placeholder.label;
       }
       s.saveKey(k);
       Navigator.pop(context);
@@ -245,7 +258,12 @@ class KeyDetail extends StatelessWidget {
     final p = Pal.of(context);
     final k = s.db.key(keyId);
     if (k == null) return const Scaffold();
-    final users = s.db.hosts.where((h) => h.keyId == k.id).toList();
+    final users = s.db.hosts.where((h) => s.db.effective(h).keyId == k.id).toList();
+    final groups = s.db.groups.where((g) => g.keyId == k.id).length;
+    final affected = [
+      if (users.isNotEmpty) '${users.length} server${users.length == 1 ? '' : 's'}',
+      if (groups > 0) '$groups group${groups == 1 ? '' : 's'}',
+    ].join(' and ');
     final install = 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo "${k.public}" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys';
     Widget block(String title, String value, {String? copyLabel}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,6 +299,7 @@ class KeyDetail extends StatelessWidget {
         title: Text(k.label),
         actions: [
           IconButton(
+            tooltip: 'Rename key',
             icon: const Icon(Icons.edit_rounded),
             onPressed: () async {
               final n = await promptText(context, title: 'Rename key', initial: k.label);
@@ -291,9 +310,10 @@ class KeyDetail extends StatelessWidget {
             },
           ),
           IconButton(
+            tooltip: 'Delete key',
             icon: Icon(Icons.delete_outline_rounded, color: p.red),
             onPressed: () async {
-              if (await confirm(context, title: 'Delete “${k.label}”?', body: users.isEmpty ? 'This cannot be undone.' : '${users.length} server(s) use it and will no longer log in with a key.')) {
+              if (await confirm(context, title: 'Delete “${k.label}”?', body: affected.isEmpty ? 'This cannot be undone.' : 'This removes the key from $affected.')) {
                 s.deleteKey(k.id);
                 if (context.mounted) Navigator.pop(context);
               }

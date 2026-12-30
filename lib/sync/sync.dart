@@ -195,9 +195,28 @@ List<SyncItem> syncItems(Db db) => [
 
 class SyncChange {
   final String kind, id;
-  final String? json; // null = delete
+  final Object? item; // null = delete
   final String? expect; // the local hash this change was computed against
-  SyncChange(this.kind, this.id, this.json, this.expect);
+  SyncChange(this.kind, this.id, String? json, this.expect) : item = json == null ? null : _decode(kind, id, json);
+
+  // Reject a bad pull before applying any rows or recording a hash for a missing item.
+  static Object _decode(String kind, String id, String json) {
+    try {
+      final m = jsonDecode(json) as Map<String, dynamic>;
+      if (m['id'] != id || id.isEmpty) throw const FormatException();
+      return switch (kind) {
+        'host' => Host.fromJson(m),
+        'group' => Group.fromJson(m),
+        'key' => SshKey.fromJson(m),
+        'known' => KnownHost.fromJson(m),
+        'snippet' => Snippet.fromJson(m),
+        'forward' => PortForward.fromJson(m),
+        _ => throw const FormatException(),
+      };
+    } catch (_) {
+      throw SyncError('An item on the server has invalid data.');
+    }
+  }
 }
 
 String? _currentHash(Db db, String kind, String id) {
@@ -217,8 +236,8 @@ int applyChanges(Db db, List<SyncChange> changes) {
   var n = 0;
   for (final c in changes) {
     if (_currentHash(db, c.kind, c.id) != c.expect) continue;
-    final j = c.json;
-    if (j == null) {
+    final item = c.item;
+    if (item == null) {
       switch (c.kind) {
         case 'host':
           db.hosts.removeWhere((x) => x.id == c.id);
@@ -238,29 +257,23 @@ int applyChanges(Db db, List<SyncChange> changes) {
       n++;
       continue;
     }
-    try {
-      final m = jsonDecode(j) as Map<String, dynamic>;
-      switch (c.kind) {
-        case 'host':
-          _upsert(db.hosts, c.id, Host.fromJson(m), (x) => x.id);
-        case 'group':
-          _upsert(db.groups, c.id, Group.fromJson(m), (x) => x.id);
-        case 'key':
-          _upsert(db.keys, c.id, SshKey.fromJson(m), (x) => x.id);
-        case 'known':
-          _upsert(db.knownHosts, c.id, KnownHost.fromJson(m), (x) => x.id);
-        case 'snippet':
-          _upsert(db.snippets, c.id, Snippet.fromJson(m), (x) => x.id);
-        case 'forward':
-          final old = db.portForwards.where((p) => p.id == c.id).firstOrNull?.status;
-          final p = PortForward.fromJson(m);
-          if (old != null) p.status = old;
-          _upsert(db.portForwards, c.id, p, (x) => x.id);
-        default:
-          continue;
-      }
-      n++;
-    } catch (_) {}
+    switch (item) {
+      case Host h:
+        _upsert(db.hosts, c.id, h, (x) => x.id);
+      case Group g:
+        _upsert(db.groups, c.id, g, (x) => x.id);
+      case SshKey k:
+        _upsert(db.keys, c.id, k, (x) => x.id);
+      case KnownHost k:
+        _upsert(db.knownHosts, c.id, k, (x) => x.id);
+      case Snippet s:
+        _upsert(db.snippets, c.id, s, (x) => x.id);
+      case PortForward p:
+        final old = db.portForwards.where((p) => p.id == c.id).firstOrNull?.status;
+        if (old != null) p.status = old;
+        _upsert(db.portForwards, c.id, p, (x) => x.id);
+    }
+    n++;
   }
   return n;
 }
@@ -286,7 +299,8 @@ Future<CycleOut> syncCycle(Worker w, List<int> key, List<SyncItem> local, int cu
     final v = await w.get('/v1/items?since=$cursor') as Map;
     for (final r in (v['items'] as List? ?? const [])) {
       final kind = '${r['kind'] ?? ''}', id = '${r['id'] ?? ''}';
-      if (!syncKinds.contains(kind) || id.isEmpty) continue;
+      if (!syncKinds.contains(kind)) continue;
+      if (id.isEmpty || r['id'] is! String) throw SyncError('An item on the server has an invalid ID.');
       final k = '$kind/$id';
       final lhash = view[k];
       final snap = hashes[k];
@@ -308,7 +322,12 @@ Future<CycleOut> syncCycle(Worker w, List<int> key, List<SyncItem> local, int cu
       } catch (_) {
         throw SyncError('An item on the server could not be decrypted: this device has a different vault key.');
       }
-      final json = utf8.decode(plain, allowMalformed: true);
+      final String json;
+      try {
+        json = utf8.decode(plain);
+      } on FormatException {
+        throw SyncError('An item on the server has invalid data.');
+      }
       final rhash = SyncCrypto.itemHash(json);
       if (lhash == rhash) {
         hashes[k] = rhash;

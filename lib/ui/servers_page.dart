@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../main.dart';
@@ -12,25 +14,42 @@ import 'widgets.dart';
 import 'brand.dart';
 
 class ServersPage extends StatefulWidget {
-  const ServersPage({super.key});
+  final bool active;
+  const ServersPage({super.key, this.active = true});
 
   @override
   State<ServersPage> createState() => _ServersPageState();
 }
 
 class _ServersPageState extends State<ServersPage> {
-  String q = '';
+  final query = TextEditingController();
   String? groupId; // the group being browsed; null = top level
   String sort = 'name';
   String? tag;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Deleting a group (also via sync) must not leave new items under a missing parent.
+    final db = AppScope.of(context).db;
+    groupId = db.group(groupId)?.id;
+    if (tag != null && !db.hosts.any((h) => h.tags.contains(tag))) tag = null;
+    if (db.hosts.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
     final db = s.db;
-    final searching = q.trim().isNotEmpty || tag != null;
-    final ql = q.trim().toLowerCase();
+    final ql = query.text.trim().toLowerCase();
+    final searching = ql.isNotEmpty || tag != null;
 
     bool match(Host h) {
       if (tag != null && !h.tags.contains(tag)) return false;
@@ -46,18 +65,19 @@ class _ServersPageState extends State<ServersPage> {
     final groups = searching ? <Group>[] : (db.groups.where((g) => g.parent == groupId).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
     final current = db.group(groupId);
     final tags = s.allTags;
+    final empty = db.hosts.isEmpty && db.groups.isEmpty;
 
     return PopScope(
-      canPop: groupId == null,
+      canPop: !widget.active || groupId == null,
       onPopInvokedWithResult: (did, _) {
-        if (!did && groupId != null) setState(() => groupId = current?.parent);
+        if (!did && widget.active && groupId != null) setState(() => groupId = current?.parent);
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: groupId != null ? IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => groupId = current?.parent)) : null,
+          leading: groupId != null ? BackButton(onPressed: () => setState(() => groupId = current?.parent)) : null,
           titleSpacing: groupId != null ? 0 : 20,
           title: groupId == null
-              ? Row(children: [const OctermMark(size: 28), const SizedBox(width: 10), const Text('Servers'), const SizedBox(width: 8), _Count(db.hosts.length)])
+              ? Row(children: [const OctermMark(size: 28), const SizedBox(width: 10), const Flexible(child: Text('Servers', overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), _Count(db.hosts.length)])
               : Text(db.groupPath(groupId), overflow: TextOverflow.ellipsis),
           actions: [
             if (current != null) IconButton(tooltip: 'Edit group', icon: const Icon(Icons.tune_rounded), onPressed: () => editGroup(context, current)),
@@ -76,7 +96,7 @@ class _ServersPageState extends State<ServersPage> {
             const SizedBox(width: 4),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
+        floatingActionButton: empty ? null : FloatingActionButton.extended(
           heroTag: null,
           onPressed: () => _add(context),
           backgroundColor: p.accent,
@@ -86,18 +106,17 @@ class _ServersPageState extends State<ServersPage> {
         ),
         // Opening a group (or going back) cross-fades the list, and its rows ease in again.
         body: FadeSwap(
-          id: db.hosts.isEmpty && db.groups.isEmpty ? '-' : 'group:$groupId',
-          child: db.hosts.isEmpty && db.groups.isEmpty
+          id: empty ? '-' : 'group:$groupId',
+          child: empty
               ? EmptyState(
                   icon: Icons.dns_rounded,
                   title: 'No servers yet',
-                  body: 'Add a server to connect over SSH, or import a backup from Octerm on your computer (More → Import).',
-                  action: FilledButton.icon(onPressed: () => openHostForm(context), icon: const Icon(Icons.add_rounded), label: const Text('New server')),
+                  action: FilledButton.icon(onPressed: () => _add(context), icon: const Icon(Icons.add_rounded), label: const Text('Add server or group')),
                 )
               : ListView(
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
-                    SearchField(hint: 'Search servers, addresses, tags', onChanged: (v) => setState(() => q = v)),
+                    SearchField(controller: query, hint: 'Search servers', onChanged: (_) => setState(() {})),
                     if (tags.isNotEmpty)
                       SizedBox(
                         height: 44,
@@ -123,11 +142,16 @@ class _ServersPageState extends State<ServersPage> {
                     if (groups.isNotEmpty) ...[const SectionLabel('Groups'), for (final (i, g) in groups.indexed) _GroupTile(g, index: i, onTap: () => setState(() => groupId = g.id))],
                     if (hosts.isNotEmpty) SectionLabel(searching ? 'Results' : 'Servers'),
                     for (final (i, h) in hosts.indexed) _HostTile(h, index: groups.length + i, showGroup: searching),
-                    if (hosts.isEmpty && groups.isEmpty)
+                    if (searching && hosts.isEmpty)
+                      NoMatches('No matching servers', onClear: () => setState(() {
+                        query.clear();
+                        tag = null;
+                      }))
+                    else if (hosts.isEmpty && groups.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(40),
                         child: Text(
-                          searching ? 'Nothing matches.' : 'This group is empty.',
+                          'This group is empty.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: p.dim),
                         ),
@@ -143,8 +167,8 @@ class _ServersPageState extends State<ServersPage> {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.dns_rounded),
@@ -285,7 +309,7 @@ class _HostTile extends StatelessWidget {
                           children: [
                             Icon(Icons.alt_route_rounded, size: 13, color: p.faint),
                             const SizedBox(width: 3),
-                            Text('via ${jump.displayLabel}', style: TextStyle(color: p.faint, fontSize: 12)),
+                            Flexible(child: Text('via ${jump.displayLabel}', overflow: TextOverflow.ellipsis, style: TextStyle(color: p.faint, fontSize: 12))),
                           ],
                         ),
                     ],
@@ -300,6 +324,7 @@ class _HostTile extends StatelessWidget {
               child: Icon(Icons.key_rounded, size: 16, color: p.faint),
             ),
           IconButton(
+            tooltip: 'Actions for ${h.displayLabel}',
             visualDensity: VisualDensity.compact,
             icon: Icon(Icons.more_vert_rounded, color: p.dim),
             onPressed: () => hostActions(context, h),
@@ -326,9 +351,11 @@ void hostActions(BuildContext context, Host h) {
   final p = Pal.of(context);
   showModalBottomSheet(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -411,29 +438,44 @@ void hostActions(BuildContext context, Host h) {
 Future<void> quickConnect(BuildContext context) async {
   final s = AppScope.read(context);
   final text = await promptText(context, title: 'Quick connect', label: 'user@host or user@host:port', action: 'Connect', keyboard: TextInputType.url);
-  if (text == null || text.trim().isEmpty || !context.mounted) return;
-  var t = text.trim();
-  if (t.startsWith('ssh ')) t = t.substring(4).trim();
-  var user = '';
-  var port = 22;
-  if (t.contains('@')) {
-    user = t.substring(0, t.lastIndexOf('@'));
-    t = t.substring(t.lastIndexOf('@') + 1);
-  }
-  final m = RegExp(r'^(.*):(\d+)$').firstMatch(t);
-  if (m != null && !m.group(1)!.contains(':')) {
-    t = m.group(1)!;
-    port = int.parse(m.group(2)!);
-  }
-  var h = s.db.hosts.where((x) => x.address == t && x.port == port && (user.isEmpty || x.username == user)).firstOrNull;
-  if (h == null) {
-    h = Host.blank()
-      ..address = t
-      ..port = port
-      ..username = user;
-    s.saveHost(h);
-  }
+  if (text == null || !context.mounted) return;
+  final h = quickConnectHost(s.db, text);
+  if (h == null) return toast(context, 'Enter a server address with an optional port from 1 to 65535.');
+  if (!s.db.hosts.contains(h)) s.saveHost(h);
   connect(context, h);
+}
+
+Host? quickConnectHost(Db db, String input) {
+  final text = input.trim().replaceFirst(RegExp(r'^ssh\s+'), '');
+  final at = text.lastIndexOf('@');
+  if (at == 0 || RegExp(r'\s').hasMatch(text)) return null;
+  final user = at < 0 ? '' : text.substring(0, at);
+  if (user.contains(':') || user.contains('/')) return null;
+  final target = text.substring(at + 1);
+  // Only a bracketed IPv6 literal can be followed by a separate port.
+  var address = target;
+  var port = 0;
+  if (target.startsWith('[') || target.indexOf(':') == target.lastIndexOf(':')) {
+    final parts = RegExp(r'^(?:\[([^\]]+)\]|([^:\[\]/?#]+))(?::([0-9]+))?$').firstMatch(target);
+    if (parts == null) return null;
+    address = parts[1] ?? parts[2]!;
+    if (parts[3] != null) {
+      port = int.tryParse(parts[3]!) ?? 0;
+      if (port < 1 || port > 65535) return null;
+    }
+  }
+  if ((address.contains(':') || target.startsWith('[')) && InternetAddress.tryParse(address)?.type != InternetAddressType.IPv6) return null;
+  final candidate = Host.blank()
+    ..address = address
+    ..port = port
+    ..username = user;
+  final targetHost = db.effective(candidate);
+  for (final h in db.hosts) {
+    if (h.address.toLowerCase() != address.toLowerCase()) continue;
+    final saved = db.effective(h);
+    if (saved.port == targetHost.port && (targetHost.username.isEmpty || saved.username == targetHost.username)) return h;
+  }
+  return candidate;
 }
 
 Future<void> editGroup(BuildContext context, Group g) async {

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -45,6 +46,11 @@ class Background {
 
   static Future<void> update({required int terminals, required int files}) async {
     if (!Platform.isAndroid) return;
+    await updateAndroid(terminals: terminals, files: files);
+  }
+
+  @visibleForTesting
+  static Future<void> updateAndroid({required int terminals, required int files}) async {
     final count = terminals + files;
     final text = [if (terminals > 0) '$terminals terminal${terminals == 1 ? '' : 's'}', if (files > 0) '$files file connection${files == 1 ? '' : 's'}'].join(' · ');
     final key = '$count|$text';
@@ -53,12 +59,17 @@ class Background {
     if (count > 0 && !_askedNotify) {
       _askedNotify = true;
       // Android 13+: without this the notification is hidden, but the service still works.
-      await Permission.notification.request();
+      try {
+        await Permission.notification.request();
+      } on PlatformException {
+        // A permission dialog may already be open. The service can still run.
+      }
+      if (_last != key) return; // The session count changed while the prompt was up.
     }
     try {
       await _ch.invokeMethod('update', {'count': count, 'text': count == 0 ? '' : '$text open'});
     } on PlatformException {
-      _last = '';
+      if (_last == key) _last = '';
     }
   }
 }

@@ -4,6 +4,12 @@
 
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
 
+bool validPort(String value, {bool allowZero = false}) {
+  final text = value.trim();
+  final port = int.tryParse(text, radix: 10);
+  return port != null && port >= (allowZero ? 0 : 1) && port <= 65535;
+}
+
 int _seq = 0;
 String newId(String prefix) {
   final micros = DateTime.now().microsecondsSinceEpoch;
@@ -105,7 +111,7 @@ class Host {
 
   factory Host.blank() {
     final now = nowMs();
-    return Host(id: newId('host'), created: now, updated: now);
+    return Host(id: newId('host'), port: 0, created: now, updated: now);
   }
 
   factory Host.fromJson(Map<String, dynamic> j) => Host(
@@ -167,7 +173,7 @@ class Host {
   String get endpoint {
     final b = StringBuffer();
     if (username.isNotEmpty) b.write('$username@');
-    b.write(address);
+    b.write(address.contains(':') && !address.startsWith('[') && port != 22 && port != 0 ? '[$address]' : address);
     if (port != 22 && port != 0) b.write(':$port');
     return b.toString();
   }

@@ -67,6 +67,7 @@ flutter {
 }
 
 dependencies {
+    implementation("com.google.android.play:app-update:2.1.0")
     // The lock screen's fingerprint prompt (local_auth) needs an AppCompat theme on Android 8 and older.
     implementation("androidx.appcompat:appcompat:1.7.0")
 }

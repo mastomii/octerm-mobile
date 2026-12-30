@@ -17,40 +17,51 @@ class SnippetsPage extends StatefulWidget {
 }
 
 class _SnippetsPageState extends State<SnippetsPage> {
-  String q = '';
+  final query = TextEditingController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppScope.of(context).db.snippets.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
+  void _add() => Navigator.push(context, MaterialPageRoute(builder: (_) => SnippetForm(snippet: Snippet(id: newId('snip')))));
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
-    final ql = q.toLowerCase();
+    final ql = query.text.trim().toLowerCase();
     final list = s.db.snippets.where((x) => ql.isEmpty || x.label.toLowerCase().contains(ql) || x.script.toLowerCase().contains(ql)).toList()
       ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
       appBar: AppBar(title: const Text('Commands')),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: s.db.snippets.isEmpty ? null : FloatingActionButton(
+        tooltip: 'New command',
         heroTag: null,
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SnippetForm(snippet: Snippet(id: newId('snip'))),
-          ),
-        ),
+        onPressed: _add,
         child: const Icon(Icons.add_rounded),
       ),
       body: s.db.snippets.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.code_rounded,
               title: 'No saved commands',
-              body: 'Save commands you type often. Use {{name}} for parts you fill in each time, like\n  journalctl -u {{service}} -n 100',
+              action: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('New command')),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
-                SearchField(hint: 'Search commands', onChanged: (v) => setState(() => q = v)),
+                SearchField(controller: query, hint: 'Search commands', onChanged: (_) => setState(() {})),
                 const SizedBox(height: 8),
+                if (list.isEmpty) NoMatches('No matching commands', onClear: () => setState(query.clear)),
                 for (final (i, x) in list.indexed)
                   Tile(
                     index: i,
@@ -256,6 +267,7 @@ class _SnippetFormState extends State<SnippetForm> {
           actions: [
             if (exists)
               IconButton(
+                tooltip: 'Delete command',
                 icon: Icon(Icons.delete_outline_rounded, color: p.red),
                 onPressed: () async {
                   if (await confirm(context, title: 'Delete this command?')) {

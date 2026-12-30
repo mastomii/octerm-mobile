@@ -26,24 +26,42 @@ class PaneController extends ChangeNotifier {
 
   PaneController(this.fs, this.title);
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   List<FsEntry> get visible => entries.where((e) => showHidden || !e.name.startsWith('.')).toList();
   List<FsEntry> get selection => entries.where((e) => selected.contains(e.path)).toList();
   bool get selecting => selected.isNotEmpty;
 
   Future<void> start() async {
-    if (fs is LocalFs) {
-      fullAccess = await LocalFs.hasFullAccess();
-      canAsk = await LocalFs.canAskFullAccess();
-    }
+    loading = true;
+    error = null;
+    notifyListeners();
     try {
+      if (fs is LocalFs) {
+        fullAccess = await LocalFs.hasFullAccess();
+        canAsk = await LocalFs.canAskFullAccess();
+      }
       await open(await fs.home());
     } catch (e) {
+      loading = false;
       error = describeError(e);
       notifyListeners();
     }
   }
 
   Future<void> open(String dir) async {
+    if (_disposed) return;
     loading = true;
     notifyListeners();
     try {
@@ -54,8 +72,13 @@ class PaneController extends ChangeNotifier {
       selected.removeWhere((p) => !l.any((e) => e.path == p));
       error = null;
     } catch (e) {
-      // Keep the old listing; only a first failure shows as an error screen.
-      if (path.isEmpty) error = describeError(e);
+      // A failed navigation keeps the current folder. A failed refresh must
+      // not present stale entries as valid targets for destructive actions.
+      if (path.isEmpty || path == dir) {
+        entries = [];
+        selected.clear();
+        error = describeError(e);
+      }
       rethrow;
     } finally {
       loading = false;
@@ -84,6 +107,7 @@ class PaneController extends ChangeNotifier {
 
   void toggleHidden() {
     showHidden = !showHidden;
+    if (!showHidden) selected.removeAll(entries.where((e) => e.name.startsWith('.')).map((e) => e.path));
     notifyListeners();
   }
 }
@@ -136,10 +160,13 @@ class FilePane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: c, builder: (context, _) => _build(context));
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => LayoutBuilder(builder: (context, box) => _build(context, box.maxHeight)),
+    );
   }
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext context, double height) {
     final p = Pal.of(context);
     final local = c.fs is LocalFs;
     final items = c.visible;
@@ -173,6 +200,7 @@ class FilePane extends StatelessWidget {
                           Text(
                             c.title,
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
@@ -197,7 +225,7 @@ class FilePane extends StatelessWidget {
                     onSelected: (v) async {
                       switch (v) {
                         case 'refresh':
-                          await _go(context, c.path);
+                          await c.refresh().catchError((_) {});
                         case 'home':
                           final home = await c.fs.home();
                           if (context.mounted) await _go(context, home);
@@ -226,10 +254,10 @@ class FilePane extends StatelessWidget {
                       if (local && c.fullAccess) ...[const PopupMenuItem(value: 'downloads', child: Text('Downloads')), const PopupMenuItem(value: 'storage', child: Text('Phone storage'))],
                       if (local) const PopupMenuItem(value: 'appdir', child: Text('Octerm folder')),
                       if (local && !c.fullAccess && c.canAsk) const PopupMenuItem(value: 'allow', child: Text('Allow access to phone storage')),
-                      const PopupMenuItem(value: 'mkdir', child: Text('New folder')),
+                      PopupMenuItem(value: 'mkdir', enabled: c.path.isNotEmpty && c.error == null && !c.loading, child: const Text('New folder')),
                       const PopupMenuItem(value: 'all', child: Text('Select all')),
                       PopupMenuItem(value: 'hidden', child: Text(c.showHidden ? 'Hide hidden files' : 'Show hidden files')),
-                      ...extraMenu,
+                      if (c.path.isNotEmpty && c.error == null && !c.loading) ...extraMenu,
                     ],
                   ),
                 ],
@@ -237,28 +265,31 @@ class FilePane extends StatelessWidget {
             ),
             if (c.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
             if (local && !c.fullAccess)
-              Material(
-                color: p.accentSoft,
-                child: InkWell(
-                  onTap: c.canAsk ? () => _allowAll(context) : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.folder_open_rounded, size: 16, color: p.accent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            c.canAsk
-                                ? 'Showing Octerm\'s folder only. Tap to allow Downloads and the rest.'
-                                : 'Octerm\'s folder. For other files use Upload from phone, and Save to phone to keep one anywhere.',
-                            style: TextStyle(fontSize: 12, color: p.text),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height / 4),
+                child: SingleChildScrollView(child: Material(
+                  color: p.accentSoft,
+                  child: InkWell(
+                    onTap: c.canAsk ? () => _allowAll(context) : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(Icons.folder_open_rounded, size: 16, color: p.accent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              c.canAsk
+                                  ? 'Showing Octerm\'s folder only. Tap to allow Downloads and the rest.'
+                                  : 'Octerm\'s folder. For other files use Upload from phone, and Save to phone to keep one anywhere.',
+                              style: TextStyle(fontSize: 12, color: p.text),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                )),
               ),
             Expanded(
               child: c.error != null && c.entries.isEmpty
@@ -275,18 +306,28 @@ class FilePane extends StatelessWidget {
                         onRefresh: () => c.refresh().catchError((_) {}),
                         child: items.isEmpty && !c.loading
                             ? ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.all(28),
-                                    child: Text(
-                                      'Empty folder',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: p.faint),
+                                  Text(
+                                    c.entries.isEmpty ? 'Empty folder' : 'All items are hidden',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: p.dim),
+                                  ),
+                                  Center(
+                                    child: TextButton(
+                                      onPressed: c.entries.isEmpty ? () => _mkdir(context) : c.toggleHidden,
+                                      child: Text(c.entries.isEmpty ? 'New folder' : 'Show hidden files', textAlign: TextAlign.center),
                                     ),
                                   ),
                                 ],
                               )
-                            : ListView.builder(padding: const EdgeInsets.only(bottom: 12), itemCount: items.length, itemBuilder: (_, i) => _row(context, p, items[i])),
+                            : ListView.builder(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.only(bottom: 12),
+                                itemCount: items.length,
+                                itemBuilder: (_, i) => _row(context, p, items[i]),
+                              ),
                       ),
                     ),
             ),

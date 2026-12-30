@@ -12,6 +12,8 @@ import '../ssh/session.dart';
 import '../theme.dart';
 import '../version.dart';
 import 'dialogs.dart';
+import 'host_form.dart';
+import 'servers_page.dart' show quickConnect;
 import 'lock_screen.dart';
 import 'sessions_page.dart';
 import 'keys_page.dart';
@@ -195,6 +197,7 @@ class SettingsPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: schemeNames.contains(st.scheme) ? st.scheme : 'Octerm',
               decoration: const InputDecoration(labelText: 'Colour scheme'),
               items: [for (final n in schemeNames) DropdownMenuItem(value: n, child: Text(n == 'Octerm' ? 'Octerm (follows theme)' : n))],
@@ -283,7 +286,7 @@ class SettingsPage extends StatelessWidget {
           ),
           const SectionLabel('Defaults for new servers'),
           _TextSetting(label: 'Username', value: st.defaultUsername, onSave: (v) => st.defaultUsername = v.trim()),
-          _TextSetting(label: 'Port', value: '${st.defaultPort}', number: true, onSave: (v) => st.defaultPort = int.tryParse(v.trim()) ?? 22),
+          _TextSetting(label: 'Port', value: '${st.defaultPort}', isPort: true, onSave: (v) => st.defaultPort = int.tryParse(v.trim()) ?? 22),
         ],
       ),
     );
@@ -292,19 +295,23 @@ class SettingsPage extends StatelessWidget {
 
 class _TextSetting extends StatelessWidget {
   final String label, value;
-  final bool number;
+  final bool isPort;
   final void Function(String) onSave;
-  const _TextSetting({required this.label, required this.value, required this.onSave, this.number = false});
+  const _TextSetting({required this.label, required this.value, required this.onSave, this.isPort = false});
 
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     return ListTile(
       title: Text(label),
-      trailing: Text(value.isEmpty ? 'Not set' : value, style: TextStyle(color: p.dim)),
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+        child: Text(value.isEmpty ? 'Not set' : value, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim)),
+      ),
       onTap: () async {
-        final v = await promptText(context, title: label, initial: value, keyboard: number ? TextInputType.number : null);
+        final v = await promptText(context, title: label, initial: value, keyboard: isPort ? TextInputType.number : null);
         if (v != null && context.mounted) {
+          if (isPort && v.trim().isNotEmpty && !validPort(v)) return toast(context, 'Enter a port from 1 to 65535.');
           onSave(v);
           AppScope.read(context).changed();
         }
@@ -373,29 +380,36 @@ class BackupPage extends StatelessWidget {
     } catch (_) {
       return toast(context, 'That is not an Octerm backup.');
     }
-    if (other.hosts.isEmpty && other.keys.isEmpty && other.snippets.isEmpty && other.groups.isEmpty) {
-      return toast(context, 'No servers, keys or commands in that file.');
-    }
+    final total = other.hosts.length + other.groups.length + other.keys.length + other.knownHosts.length + other.snippets.length + other.portForwards.length;
+    if (total == 0) return toast(context, 'No items to import from this backup.');
     // Items with an ID that is already here are replaced by the file's version: say so first.
-    int overlap<T>(List<T> mine, List<T> theirs, String Function(T) id) {
-      final ids = {for (final m in mine) id(m)};
-      return theirs.where((t) => ids.contains(id(t))).length;
+    var clearsSecrets = false;
+    int overlap<T extends Object>(List<T> mine, List<T> theirs, String Function(T) id, [bool Function(T, T)? clears]) {
+      final existing = {for (final m in mine) id(m): m};
+      var count = 0;
+      for (final item in theirs) {
+        final old = existing[id(item)];
+        if (old == null) continue;
+        if (clears?.call(old, item) == true) clearsSecrets = true;
+        count++;
+      }
+      return count;
     }
 
     final replaced =
-        overlap(s.db.hosts, other.hosts, (x) => x.id) +
-        overlap(s.db.groups, other.groups, (x) => x.id) +
-        overlap(s.db.keys, other.keys, (x) => x.id) +
+        overlap(s.db.hosts, other.hosts, (x) => x.id, (a, b) => a.password.isNotEmpty && b.password.isEmpty) +
+        overlap(s.db.groups, other.groups, (x) => x.id, (a, b) => a.password.isNotEmpty && b.password.isEmpty) +
+        overlap(s.db.keys, other.keys, (x) => x.id, (a, b) => (a.private.isNotEmpty && b.private.isEmpty) || (a.passphrase.isNotEmpty && b.passphrase.isEmpty)) +
         overlap(s.db.knownHosts, other.knownHosts, (x) => x.id) +
         overlap(s.db.snippets, other.snippets, (x) => x.id) +
         overlap(s.db.portForwards, other.portForwards, (x) => x.id);
-    final total = other.hosts.length + other.groups.length + other.keys.length + other.knownHosts.length + other.snippets.length + other.portForwards.length;
     if (replaced > 0 &&
         !await confirm(
           context,
           title: 'Replace $replaced item${replaced == 1 ? '' : 's'}?',
-          body: 'The file has $total item${total == 1 ? '' : 's'}. $replaced of them are already on this phone and will be replaced by the version in the file; the rest are added.',
-          action: 'Import',
+          body: 'The backup will replace $replaced existing item${replaced == 1 ? '' : 's'} and add ${total - replaced}.'
+              '${clearsSecrets ? '\n\nThis will erase saved passwords, private keys or passphrases missing from the backup.' : ''}',
+          action: clearsSecrets ? 'Replace anyway' : 'Import',
         )) {
       return;
     }
@@ -457,27 +471,41 @@ class KnownHostsPage extends StatefulWidget {
 }
 
 class _KnownHostsPageState extends State<KnownHostsPage> {
-  String q = '';
+  final query = TextEditingController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppScope.of(context).db.knownHosts.isEmpty && query.text.isNotEmpty) query.clear();
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
-    final ql = q.toLowerCase();
+    final ql = query.text.trim().toLowerCase();
     final list = trustedKeys(s.db.knownHosts).where((g) => ql.isEmpty || g.first.host.toLowerCase().contains(ql) || g.first.fingerprint.toLowerCase().contains(ql)).toList()
       ..sort((a, b) => a.first.host.compareTo(b.first.host));
     return Scaffold(
       appBar: AppBar(title: const Text('Fingerprints')),
       body: s.db.knownHosts.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.verified_user_rounded,
               title: 'No trusted servers yet',
-              body: 'When you connect to a server for the first time, you are asked to trust its key. Trusted keys are listed here.',
+              action: FilledButton(onPressed: () => quickConnect(context), child: const Text('Quick connect')),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                SearchField(onChanged: (v) => setState(() => q = v)),
+                SearchField(controller: query, hint: 'Search fingerprints', onChanged: (_) => setState(() {})),
                 const SizedBox(height: 8),
+                if (list.isEmpty) NoMatches('No matching fingerprints', onClear: () => setState(query.clear)),
                 for (final (i, g) in list.indexed)
                   for (final k in [g.first])
                     Tile(
@@ -500,6 +528,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
                             ),
                           ),
                           IconButton(
+                            tooltip: 'Forget fingerprint for ${k.host}',
                             icon: Icon(Icons.delete_outline_rounded, color: p.dim),
                             onPressed: () async {
                               if (await confirm(context, title: 'Forget this key?', body: 'You will be asked to trust ${k.host} again next time.', action: 'Forget')) {
@@ -551,7 +580,11 @@ class HistoryPage extends StatelessWidget {
         ],
       ),
       body: s.db.logs.isEmpty
-          ? const EmptyState(icon: Icons.history_rounded, title: 'No sessions yet', body: 'Closed sessions are listed here with how long they lasted.')
+          ? EmptyState(
+              icon: Icons.history_rounded,
+              title: 'No closed sessions',
+              action: FilledButton(onPressed: () => quickConnect(context), child: const Text('Quick connect')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 24),
               children: [
@@ -582,26 +615,30 @@ class TunnelsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = Pal.of(context);
+    void addTunnel() => Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => TunnelForm(pf: PortForward(id: newId('pf'), hostId: s.db.hosts.first.id))),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Tunnels')),
-      floatingActionButton: s.db.hosts.isEmpty
+      floatingActionButton: s.db.hosts.isEmpty || s.db.portForwards.isEmpty
           ? null
           : FloatingActionButton(
               heroTag: null,
               backgroundColor: p.accent,
               foregroundColor: p.onAccent,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TunnelForm(
-                    pf: PortForward(id: newId('pf'), hostId: s.db.hosts.first.id),
-                  ),
-                ),
-              ),
+              tooltip: 'New tunnel',
+              onPressed: addTunnel,
               child: const Icon(Icons.add_rounded),
             ),
       body: s.db.portForwards.isEmpty
-          ? const EmptyState(icon: Icons.swap_horiz_rounded, title: 'No tunnels', body: 'Local, remote and SOCKS forwards you set up in Octerm on your computer appear here.')
+          ? EmptyState(
+              icon: Icons.swap_horiz_rounded,
+              title: s.db.hosts.isEmpty ? 'Tunnels need a server' : 'No tunnels',
+              action: s.db.hosts.isEmpty
+                  ? FilledButton(onPressed: () => openHostForm(context), child: const Text('New server'))
+                  : FilledButton(onPressed: addTunnel, child: const Text('New tunnel')),
+            )
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 96),
               children: [
@@ -662,7 +699,7 @@ class _TunnelFormState extends State<TunnelForm> {
     ..bindAddress = bindA.text.trim()
     ..bindPort = int.tryParse(bindP.text) ?? x.bindPort
     ..destAddress = destA.text.trim()
-    ..destPort = int.tryParse(destP.text) ?? x.destPort;
+    ..destPort = validPort(destP.text) ? int.parse(destP.text) : x.destPort;
 
   String _snapshot() {
     final x = PortForward.fromJson(t.toJson());
@@ -685,6 +722,7 @@ class _TunnelFormState extends State<TunnelForm> {
           actions: [
             if (exists)
               IconButton(
+                tooltip: 'Delete tunnel',
                 icon: Icon(Icons.delete_outline_rounded, color: p.red),
                 onPressed: () async {
                   if (await confirm(context, title: 'Delete this tunnel?')) {
@@ -700,6 +738,8 @@ class _TunnelFormState extends State<TunnelForm> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: FilledButton(
               onPressed: () async {
+                if (!validPort(bindP.text, allowZero: true)) return toast(context, 'Enter a bind port from 0 to 65535.');
+                if (t.pfType != 'Dynamic' && !validPort(destP.text)) return toast(context, 'Enter a destination port from 1 to 65535.');
                 if (exists && _dirty && !await confirmSave(context, 'tunnel “${widget.pf.label.isEmpty ? widget.pf.summary : widget.pf.label}”')) return;
                 if (!context.mounted) return;
                 _fill(t);
@@ -719,9 +759,10 @@ class _TunnelFormState extends State<TunnelForm> {
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: s.db.host(t.hostId) == null ? null : t.hostId,
               decoration: const InputDecoration(labelText: 'Server'),
-              items: [for (final h in s.db.hosts) DropdownMenuItem(value: h.id, child: Text(h.displayLabel))],
+              items: [for (final h in s.db.hosts) DropdownMenuItem(value: h.id, child: Text(h.displayLabel, overflow: TextOverflow.ellipsis))],
               onChanged: (v) => setState(() => t.hostId = v ?? ''),
             ),
             const SizedBox(height: 14),
