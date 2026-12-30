@@ -189,6 +189,7 @@ class _ImportKeyPageState extends State<ImportKeyPage> {
               alignLabelWithHint: true,
               hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…',
               suffixIcon: IconButton(
+                tooltip: 'Paste private key',
                 icon: const Icon(Icons.content_paste_rounded),
                 onPressed: () async {
                   final d = await Clipboard.getData('text/plain');
@@ -285,6 +286,7 @@ class KeyDetail extends StatelessWidget {
         title: Text(k.label),
         actions: [
           IconButton(
+            tooltip: 'Rename key',
             icon: const Icon(Icons.edit_rounded),
             onPressed: () async {
               final n = await promptText(context, title: 'Rename key', initial: k.label);
@@ -295,6 +297,7 @@ class KeyDetail extends StatelessWidget {
             },
           ),
           IconButton(
+            tooltip: 'Delete key',
             icon: Icon(Icons.delete_outline_rounded, color: p.red),
             onPressed: () async {
               if (await confirm(context, title: 'Delete “${k.label}”?', body: users.isEmpty ? 'This cannot be undone.' : '${users.length} server(s) use it and will no longer log in with a key.')) {

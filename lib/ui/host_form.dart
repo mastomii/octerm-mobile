@@ -225,7 +225,11 @@ class _HostFormState extends State<HostForm> with SingleTickerProviderStateMixin
               decoration: InputDecoration(
                 labelText: 'Password',
                 hintText: inherited.password.isNotEmpty ? 'From group' : 'Optional — asked when needed',
-                suffixIcon: IconButton(icon: SwapIcon(hidePass ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 20), onPressed: () => setState(() => hidePass = !hidePass)),
+                suffixIcon: IconButton(
+                  tooltip: hidePass ? 'Show password' : 'Hide password',
+                  icon: SwapIcon(hidePass ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 20),
+                  onPressed: () => setState(() => hidePass = !hidePass),
+                ),
               ),
             ),
             DropdownButtonFormField<String?>(
@@ -346,6 +350,7 @@ class _GroupFormState extends State<GroupForm> {
         actions: [
           if (exists)
             IconButton(
+              tooltip: 'Delete group',
               icon: Icon(Icons.delete_outline_rounded, color: p.red),
               onPressed: () async {
                 if (await confirm(context, title: 'Delete group “${g.name}”?', body: 'Its servers and sub-groups move up one level.')) {

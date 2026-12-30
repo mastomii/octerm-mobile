@@ -267,6 +267,7 @@ class _SnippetFormState extends State<SnippetForm> {
           actions: [
             if (exists)
               IconButton(
+                tooltip: 'Delete command',
                 icon: Icon(Icons.delete_outline_rounded, color: p.red),
                 onPressed: () async {
                   if (await confirm(context, title: 'Delete this command?')) {

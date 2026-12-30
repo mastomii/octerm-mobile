@@ -520,6 +520,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
                             ),
                           ),
                           IconButton(
+                            tooltip: 'Forget fingerprint for ${k.host}',
                             icon: Icon(Icons.delete_outline_rounded, color: p.dim),
                             onPressed: () async {
                               if (await confirm(context, title: 'Forget this key?', body: 'You will be asked to trust ${k.host} again next time.', action: 'Forget')) {
@@ -713,6 +714,7 @@ class _TunnelFormState extends State<TunnelForm> {
           actions: [
             if (exists)
               IconButton(
+                tooltip: 'Delete tunnel',
                 icon: Icon(Icons.delete_outline_rounded, color: p.red),
                 onPressed: () async {
                   if (await confirm(context, title: 'Delete this tunnel?')) {

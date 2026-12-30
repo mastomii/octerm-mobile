@@ -59,6 +59,9 @@ void main() {
     await t.tap(find.text('Login'));
     await t.pumpAndSettle();
     expect(find.text('Jump server'), findsOneWidget);
+    await t.tap(find.byTooltip('Show password'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Hide password'), findsOneWidget);
   });
 
   for (final page in const [ServersPage(), SnippetsPage(), KnownHostsPage()]) {
@@ -138,7 +141,7 @@ void main() {
     final state = _Fixture();
     state.db.hosts.add(Host(id: 'h', address: 'web.test'));
     await _show(t, state, const ServersPage());
-    await t.tap(find.byIcon(Icons.more_vert_rounded));
+    await t.tap(find.byTooltip('Actions for web.test'));
     await t.pumpAndSettle();
     await t.drag(find.text('SFTP'), const Offset(0, -280));
     await t.pumpAndSettle();

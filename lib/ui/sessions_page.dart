@@ -79,6 +79,7 @@ class SessionsPage extends StatelessWidget {
                         ]),
                       ),
                       IconButton(
+                        tooltip: 'Close session for ${t.host.displayLabel}',
                         icon: Icon(Icons.close_rounded, color: p.dim),
                         onPressed: () async {
                           if (t.live && !await confirm(context, title: 'Close this session?', body: t.local ? 'The shell and anything running in it stop.' : 'The connection to ${t.host.displayLabel} ends.', action: 'Close')) return;

@@ -72,7 +72,7 @@ class _ServersPageState extends State<ServersPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: groupId != null ? IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => groupId = current?.parent)) : null,
+          leading: groupId != null ? BackButton(onPressed: () => setState(() => groupId = current?.parent)) : null,
           titleSpacing: groupId != null ? 0 : 20,
           title: groupId == null
               ? Row(children: [const OctermMark(size: 28), const SizedBox(width: 10), const Flexible(child: Text('Servers', overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), _Count(db.hosts.length)])
@@ -322,6 +322,7 @@ class _HostTile extends StatelessWidget {
               child: Icon(Icons.key_rounded, size: 16, color: p.faint),
             ),
           IconButton(
+            tooltip: 'Actions for ${h.displayLabel}',
             visualDensity: VisualDensity.compact,
             icon: Icon(Icons.more_vert_rounded, color: p.dim),
             onPressed: () => hostActions(context, h),
