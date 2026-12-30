@@ -19,6 +19,18 @@ Future<void> _paste(WidgetTester t, String json) async {
 }
 
 void main() {
+  testWidgets('backups can contain only trusted fingerprints or only port forwards', (t) async {
+    final state = _State();
+    await t.pumpWidget(AppScope(state: state, child: const MaterialApp(home: BackupPage())));
+    await _paste(t, '{}');
+    expect(find.text('No items to import from this backup.'), findsOneWidget);
+    await _paste(t, '{"known_hosts":[{"id":"k","host":"host.test","fingerprint":"fp"}]}');
+    expect(state.db.knownHosts.single.fingerprint, 'fp');
+    await _paste(t, '{"port_forwards":[{"id":"p","host_id":"h","bind_port":1234}]}');
+    expect(state.db.portForwards.single.bindPort, 1234);
+    expect(state.db.knownHosts.single.id, 'k');
+  });
+
   testWidgets('replacing saved secrets requires a warning and explicit confirmation', (t) async {
     final state = _State();
     state.db.hosts.add(Host(id: 'h', address: 'old', password: 'saved'));

@@ -379,9 +379,8 @@ class BackupPage extends StatelessWidget {
     } catch (_) {
       return toast(context, 'That is not an Octerm backup.');
     }
-    if (other.hosts.isEmpty && other.keys.isEmpty && other.snippets.isEmpty && other.groups.isEmpty) {
-      return toast(context, 'No servers, keys or commands in that file.');
-    }
+    final total = other.hosts.length + other.groups.length + other.keys.length + other.knownHosts.length + other.snippets.length + other.portForwards.length;
+    if (total == 0) return toast(context, 'No items to import from this backup.');
     // Items with an ID that is already here are replaced by the file's version: say so first.
     var clearsSecrets = false;
     int overlap<T extends Object>(List<T> mine, List<T> theirs, String Function(T) id, [bool Function(T, T)? clears]) {
@@ -403,7 +402,6 @@ class BackupPage extends StatelessWidget {
         overlap(s.db.knownHosts, other.knownHosts, (x) => x.id) +
         overlap(s.db.snippets, other.snippets, (x) => x.id) +
         overlap(s.db.portForwards, other.portForwards, (x) => x.id);
-    final total = other.hosts.length + other.groups.length + other.keys.length + other.knownHosts.length + other.snippets.length + other.portForwards.length;
     if (replaced > 0 &&
         !await confirm(
           context,
