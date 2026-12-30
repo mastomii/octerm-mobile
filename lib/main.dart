@@ -15,10 +15,6 @@ import 'ui/widgets.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
-/// True while the splash must stay up even if the app has loaded, so its name and version can be read.
-/// main() lets go of it after a while; tools that build [OctermApp] themselves set it to false.
-final holdSplash = ValueNotifier(true);
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Read the lock first, so nothing of the app shows before it.
@@ -33,7 +29,6 @@ Future<void> main() async {
   state.load();
   Background.onQuit(state.quit);
   runApp(OctermApp(state: state, lock: lock));
-  Future.delayed(const Duration(milliseconds: 3500), () => holdSplash.value = false);
 }
 
 /// Makes [AppState] reachable from any widget; widgets that read it rebuild on change.
@@ -83,10 +78,7 @@ class OctermApp extends StatelessWidget {
                         ),
                       ),
                     )
-                  : ValueListenableBuilder(
-                      valueListenable: holdSplash,
-                      builder: (_, hold, _) => FadeSwap(id: s.loaded && !hold, alignment: Alignment.center, child: s.loaded && !hold ? const HomeShell() : const _Splash()),
-                    ),
+                  : FadeSwap(id: s.loaded, alignment: Alignment.center, child: s.loaded ? const HomeShell() : const _Splash()),
             );
           },
         ),
