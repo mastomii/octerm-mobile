@@ -368,22 +368,23 @@ class Transfers extends ChangeNotifier {
         await Directory(o.dst).create(recursive: true);
         return;
       }
-      final part = '${o.dst}.octerm-part';
-      final sink = File(part).openWrite();
+      // Keep staging on the same volume without taking a user-owned filename.
+      final temp = await File(o.dst).parent.createTemp('.octerm-');
       try {
-        await remote.sftp.download(o.src.path, sink, onProgress: progress);
-        await sink.close();
-        if (job._cancel) {
-          await File(part).delete();
-          return;
-        }
-        await File(part).rename(o.dst);
-      } catch (_) {
+        final part = File('${temp.path}/part');
+        final sink = part.openWrite();
         try {
+          await remote.sftp.download(o.src.path, sink, onProgress: progress);
+        } finally {
           await sink.close();
-          await File(part).delete();
-        } catch (_) {}
-        rethrow;
+        }
+        if (job._cancel) return;
+        if (!o.replace && await FileSystemEntity.type(o.dst, followLinks: false) != FileSystemEntityType.notFound) {
+          throw StateError('An item with that name already exists.');
+        }
+        await part.rename(o.dst);
+      } finally {
+        await temp.delete(recursive: true);
       }
     }
     job.done = base + o.src.size;

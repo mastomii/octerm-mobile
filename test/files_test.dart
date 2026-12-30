@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -9,6 +10,16 @@ class _File extends Fake implements SftpFile {}
 class _Server extends Fake implements SftpClient {
   String? renamed;
   late SftpFileOpenMode mode;
+
+  @override
+  Future<int> download(String path, StreamSink<List<int>> destination, {
+    int? length, int offset = 0, void Function(int)? onProgress, int chunkSize = 65536,
+    int maxPendingRequests = 128, bool closeDestination = false,
+  }) async {
+    destination.add([1, 2]);
+    if (path == '/broken') throw StateError('interrupted');
+    return 2;
+  }
 
   @override
   Future<SftpFile> open(String path, {SftpFileOpenMode mode = SftpFileOpenMode.read}) async {
@@ -29,6 +40,31 @@ class _Server extends Fake implements SftpClient {
 }
 
 void main() {
+  test('downloads leave unrelated partial files and unapproved destinations intact', () async {
+    final dir = await Directory.systemTemp.createTemp('octerm-download');
+    addTearDown(() => dir.delete(recursive: true));
+    final other = await File('${dir.path}/file.octerm-part').writeAsString('keep');
+    final transfers = Transfers(RemoteFs(_Server()), LocalFs());
+    addTearDown(transfers.dispose);
+    Future<JobState> download(String path) async {
+      final finished = Completer<TransferJob>();
+      transfers.onFinished = finished.complete;
+      transfers.add(TransferJob(upload: false, label: 'file', targetDir: dir.path), [
+        FsEntry(name: 'file', path: path, isDir: false, size: 2),
+      ]);
+      return (await finished.future).state;
+    }
+    expect(await download('/broken'), JobState.failed);
+    expect(await download('/ok'), JobState.done);
+    final file = File('${dir.path}/file');
+    expect(await file.readAsBytes(), [1, 2]);
+    await file.writeAsString('updated');
+    expect(await download('/ok'), JobState.failed);
+    expect(await file.readAsString(), 'updated');
+    expect(await other.readAsString(), 'keep');
+    expect(await dir.list().length, 2);
+  });
+
   test('uploads can truncate only when replacement was approved', () async {
     final server = _Server();
     final fs = RemoteFs(server);
