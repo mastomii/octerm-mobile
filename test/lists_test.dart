@@ -4,6 +4,7 @@ import 'package:octerm_mobile/app_state.dart';
 import 'package:octerm_mobile/lock.dart';
 import 'package:octerm_mobile/main.dart' show AppScope;
 import 'package:octerm_mobile/model.dart';
+import 'package:octerm_mobile/theme.dart';
 import 'package:octerm_mobile/ui/home.dart';
 import 'package:octerm_mobile/ui/host_form.dart';
 import 'package:octerm_mobile/ui/lock_screen.dart';
@@ -27,6 +28,22 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 void main() {
+  test('hints, secondary labels and actions meet 4.5:1 contrast in both themes', () {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + 0.05;
+      final y = b.computeLuminance() + 0.05;
+      return x > y ? x / y : y / x;
+    }
+
+    for (final palette in [Pal.light, Pal.dark]) {
+      for (final surface in [palette.content, palette.elevated, palette.control, palette.window]) {
+        expect(contrast(palette.faint, surface), greaterThanOrEqualTo(4.5));
+        expect(contrast(palette.accent, surface), greaterThanOrEqualTo(4.5));
+      }
+      expect(contrast(palette.onAccent, palette.accent), greaterThanOrEqualTo(4.5));
+    }
+  });
+
   testWidgets('long tags, jump labels and group paths fit on narrow displays', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 640);
