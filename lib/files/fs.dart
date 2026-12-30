@@ -90,9 +90,10 @@ class RemoteFs extends Fs {
   @override
   Future<FsEntry?> stat(String path) async {
     try {
-      final a = await sftp.stat(path);
-      return FsEntry(name: path.split('/').last, path: path, isDir: a.isDirectory, size: a.size ?? 0, modifiedMs: a.modifyTime == null ? null : a.modifyTime! * 1000);
-    } catch (_) {
+      final a = await sftp.stat(path, followLink: false);
+      return FsEntry(name: path.split('/').last, path: path, isDir: a.isDirectory, isLink: a.isSymbolicLink, size: a.size ?? 0, modifiedMs: a.modifyTime == null ? null : a.modifyTime! * 1000);
+    } on SftpStatusError catch (e) {
+      if (e.code != SftpStatusCode.noSuchFile) rethrow;
       return null;
     }
   }
@@ -101,7 +102,10 @@ class RemoteFs extends Fs {
   Future<void> mkdir(String path) => sftp.mkdir(path);
 
   @override
-  Future<void> rename(String from, String to) => sftp.rename(from, to);
+  Future<void> rename(String from, String to) async {
+    if (await stat(to) != null) throw StateError('An item with that name already exists.');
+    await sftp.rename(from, to);
+  }
 
   @override
   Future<void> delete(FsEntry e) async {
@@ -193,6 +197,9 @@ class LocalFs extends Fs {
 
   @override
   Future<void> rename(String from, String to) async {
+    if (await FileSystemEntity.type(to, followLinks: false) != FileSystemEntityType.notFound) {
+      throw StateError('An item with that name already exists.');
+    }
     final t = await FileSystemEntity.type(from, followLinks: false);
     if (t == FileSystemEntityType.directory) {
       await Directory(from).rename(to);
