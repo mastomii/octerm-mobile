@@ -6,6 +6,9 @@ import 'dart:typed_data';
 
 import '../model.dart';
 import 'crypto.dart';
+import 'mlkem.dart';
+
+part 'rotation.dart';
 
 /// A port of the desktop's src/sync (api.rs, mod.rs, pair.rs). The server is the same Cloudflare
 /// Worker; it stores one sealed row per item and never sees anything in the clear.
@@ -62,7 +65,8 @@ String shortServer(String url) {
 class Worker {
   final String base;
   final String token;
-  Worker(String base, this.token) : base = normalizeUrl(base);
+  final int epoch;
+  Worker(String base, this.token, {this.epoch = 1}) : base = normalizeUrl(base);
 
   static final _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 20)
@@ -74,6 +78,7 @@ class Worker {
     try {
       final req = await _http.openUrl(method, Uri.parse('$base$path'));
       if (token.isNotEmpty) req.headers.set('authorization', 'Bearer $token');
+      req.headers.set('x-octerm-epoch', epoch.toString());
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.add(utf8.encode(jsonEncode(body)));
@@ -128,6 +133,8 @@ class SyncState {
   String deviceName;
   String token;
   Uint8List key;
+  int epoch = 1;
+  Uint8List? recipientSeed;
   int cursor;
   Map<String, String> hashes;
   int lastOk;
@@ -142,7 +149,7 @@ class SyncState {
 
   bool tokenDue(int nowMs) => nowMs - tokenAt > tokenDays * 86400000;
 
-  Worker get worker => Worker(url, token);
+  Worker get worker => Worker(url, token, epoch: epoch);
 
   Map<String, dynamic> toJson() => {
         'url': url,
@@ -150,6 +157,8 @@ class SyncState {
         'device_name': deviceName,
         'token': token,
         'key': base64Encode(key),
+        'epoch': epoch,
+        if (recipientSeed != null) 'recipient_seed': base64Encode(recipientSeed!),
         'cursor': cursor,
         'hashes': hashes,
         'last_ok': lastOk,
@@ -169,7 +178,9 @@ class SyncState {
       lastOk: (j['last_ok'] as num?)?.toInt() ?? 0,
       // A state saved before rotation existed counts as old, so its token is replaced soon.
       tokenAt: (j['token_at'] as num?)?.toInt() ?? 0,
-    );
+    )
+      ..epoch = j['epoch'] as int? ?? 1
+      ..recipientSeed = j['recipient_seed'] == null ? null : base64Decode(j['recipient_seed'] as String);
   }
 }
 

@@ -39,6 +39,21 @@ class _Sync extends SyncState {
 }
 
 void main() {
+  testWidgets('main phone can open vault rotation without changing sync state', (t) async {
+    final st = _Sync();
+    st.worker..fail = false..serverVersion = 6..ids = ['id'];
+    final state = _State()..sync = st;
+    await t.pumpWidget(AppScope(state: state, child: MaterialApp(home: const SyncPage())));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Rotate vault key'));
+    await t.tap(find.text('Rotate vault key'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(state.sync, same(st));
+    expect(st.epoch, 1);
+  });
   testWidgets('device errors and empty results disable admin actions until a successful refresh', (t) async {
     final st = _Sync();
     final state = _State()..sync = st;

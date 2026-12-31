@@ -156,7 +156,7 @@ class _SyncPageState extends State<SyncPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Your sync server needs an update for newer features, such as the main device. Update it from Octerm on your computer: Settings → Sync → Update sync server.',
+                  'To rotate the vault key, update the sync server from Octerm on your computer: Settings → Sync → Update sync server.',
                   style: TextStyle(color: p.dim, fontSize: 13, height: 1.4),
                 ),
               ),
@@ -199,6 +199,14 @@ class _SyncPageState extends State<SyncPage> {
             label: const Text('Add a device'),
           ),
         ),
+        if (s.syncServerVersion >= 6)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(spacing: 8, children: [
+              if (s.syncIsMain) OutlinedButton(onPressed: s.syncBusy ? null : () => _vault(context, ''), child: const Text('Rotate vault key')),
+              TextButton(onPressed: s.syncBusy ? null : () => _vault(context, null), child: const Text('Unlock vault key')),
+            ]),
+          ),
         const SectionLabel('Recovery key'),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -272,16 +280,16 @@ class _SyncPageState extends State<SyncPage> {
     if (ok == true && context.mounted) toast(context, '${d.name} is now the main device.');
   }
 
-  Future<void> _remove(BuildContext context, SyncDevice d) async {
+  Future<void> _remove(BuildContext context, SyncDevice d) => _vault(context, d.id, name: d.name);
+
+  Future<void> _vault(BuildContext context, String? target, {String? name}) async {
     final s = AppScope.read(context);
-    if (!await confirm(context, title: 'Remove ${d.name}?', body: 'It stops syncing and keeps the data it has. To use sync there again, add it again.', action: 'Remove')) return;
-    try {
-      await revokeDevice(s.sync!.worker, d.id);
-      await s.loadDevices();
-      if (context.mounted) toast(context, 'Device removed from sync.');
-    } catch (e) {
-      if (context.mounted) toast(context, '$e');
+    if (s.syncServerVersion < 6) {
+      toast(context, 'Update the sync server from your computer first.');
+      return;
     }
+    final ok = await showAppDialog<bool>(context: context, builder: (_) => _MakeMainDialog(vault: true, target: target, current: name ?? ''));
+    if (ok == true && context.mounted) toast(context, 'Vault key updated.');
   }
 
   Future<void> _renew(BuildContext context) async {
@@ -325,9 +333,11 @@ class _SyncPageState extends State<SyncPage> {
 
 /// Moves the main role to [device]. The recovery key proves the owner is asking.
 class _MakeMainDialog extends StatefulWidget {
-  final SyncDevice device;
+  final SyncDevice? device;
   final String current;
-  const _MakeMainDialog({required this.device, required this.current});
+  final bool vault;
+  final String? target;
+  const _MakeMainDialog({this.device, required this.current, this.vault = false, this.target});
 
   @override
   State<_MakeMainDialog> createState() => _MakeMainDialogState();
@@ -351,7 +361,11 @@ class _MakeMainDialogState extends State<_MakeMainDialog> {
       error = '';
     });
     try {
-      await makeMain(st.worker, recovery.text, widget.device.id);
+      if (widget.vault) {
+        await s.updateVault(recovery.text, widget.target);
+      } else {
+        await makeMain(st.worker, recovery.text, widget.device!.id);
+      }
       await s.loadDevices();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -367,13 +381,19 @@ class _MakeMainDialogState extends State<_MakeMainDialog> {
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
-    final name = widget.device.name;
+    final name = widget.device?.name;
+    final action = !widget.vault ? 'Make main device' : widget.target == null ? 'Unlock vault key' : widget.target!.isEmpty ? 'Rotate vault key' : 'Remove and rotate';
     final before = widget.current.isEmpty || widget.current == name ? '' : ' ${widget.current} stops being the main device.';
     return AlertDialog(
-      title: const Text('Change the main device'),
+      scrollable: true,
+      title: Text(!widget.vault ? 'Change the main device' : widget.current.isEmpty ? action : 'Remove ${widget.current}?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
-          '$name becomes the main device: the only one that can add or remove devices and make a new recovery key, and the one no other device can remove.$before',
+          widget.vault
+              ? widget.target == null
+                  ? 'Resume sync without resetting local changes.'
+                  : 'Sync pauses during rotation. Older devices may need an update and the recovery key. If interrupted, choose Rotate vault key again.'
+              : '$name becomes the main device: the only one that can add or remove devices and make a new recovery key, and the one no other device can remove.$before',
           style: TextStyle(color: p.dim, height: 1.4),
         ),
         const SizedBox(height: 16),
@@ -397,7 +417,7 @@ class _MakeMainDialogState extends State<_MakeMainDialog> {
         FilledButton.icon(
           onPressed: busy ? null : _go,
           icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.shield_outlined, size: 18),
-          label: const Text('Make main device'),
+          label: Text(action),
         ),
       ],
     );
