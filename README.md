@@ -38,7 +38,7 @@
 
 <br />
 
-Octerm Mobile 0.2.0 is the phone companion to [Octerm](https://github.com/mastomii/octerm) on Windows.
+Octerm Mobile 0.3.0 is the phone companion to [Octerm](https://github.com/mastomii/octerm) on Windows, macOS and Linux.
 It is a Flutter app with the same look (dark navy or warm light, mint accent), the same data
 model and the same sync, so a server added on one shows up on the other. There is no account: data
 stays on the phone, sealed with a key in the Android Keystore, and syncs only if you ask it to,
@@ -244,8 +244,17 @@ deletions to your other devices. Choose **Try again** to reopen the database.
 
 Lost every device? **Use the recovery key** (on the same screen) signs the phone in again, and can make it the
 main device. As on the desktop, only the main device adds devices, removes devices and makes a new
-recovery key, and no other device can remove it. The server enforces this (worker version 5); an
-older server shows a note to update it from the desktop.
+recovery key, and no other device can remove it. Update the worker to v6 from the desktop.
+
+With worker v6, removing another device on the main device asks for your recovery key and
+rotates the vault key. **Rotate vault key** also covers devices removed before the upgrade.
+Update your other devices and let them sync once before rotating so they can receive the new
+key automatically. Older clients can sync until rotation. Afterward, update them and use
+**Unlock vault key** with the recovery key if prompted. This keeps local edits and sync history.
+If rotation is interrupted or a legacy client removed a device, sync pauses. Run **Rotate vault
+key** again on the updated main device. Signing out locally is not a vault rotation.
+Previously copied ciphertext remains readable with the previous key. If the recovery key was
+also exposed, replace it first and review the device list.
 
 <details>
 <summary><b>How it is protected</b></summary>

@@ -16,7 +16,13 @@ class _Worker extends Worker {
   final Future<Map> response;
 
   @override
-  Future<Map> get(String path) => response;
+  Future<Map> get(String path) {
+    if (path == '/v1/ping') return Future.value({'app': 'octerm-sync', 'version': 5});
+    if (!pullStarted.isCompleted) pullStarted.complete();
+    return response;
+  }
+
+  final pullStarted = Completer<void>();
 }
 
 class _Checkpoint extends SyncState {
@@ -130,8 +136,10 @@ void main() {
 
   test('a stale unauthorized response cannot sign out a newly paired device', () async {
     final response = Completer<Map>();
-    state.sync = _Checkpoint(_Worker(response.future));
+    final worker = _Worker(response.future);
+    state.sync = _Checkpoint(worker);
     final pending = state.syncNow();
+    await worker.pullStarted.future;
     final next = _Checkpoint(_Worker(Future.value({})));
     state.sync = next;
     response.completeError(SyncUnauthorized('removed'));

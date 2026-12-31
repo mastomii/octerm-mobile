@@ -77,7 +77,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// the main device, token rotation, main-device-only pairing or the post-quantum pairing
   /// handshake (`/v1/pair/hello`), and needs updating from Octerm on the computer.
   int syncServerVersion = 0;
-  static const syncWantVersion = 5;
+  static const syncWantVersion = 6;
   DateTime _syncNext = DateTime.now();
   Timer? _syncTimer;
 
@@ -114,6 +114,27 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(syncNow());
   }
 
+  Future<void> updateVault(String recovery, String? target) async {
+    final st = sync;
+    if (st == null || syncBusy) throw SyncError('Wait for sync to finish.');
+    syncBusy = true;
+    notifyListeners();
+    try {
+      if (target == null) {
+        await st.unlockVault(recovery);
+      } else {
+        await st.rotateVault(recovery, target);
+      }
+      if (sync != st) return;
+      await _store.writeSync(st.toJson());
+      syncError = '';
+    } finally {
+      syncBusy = false;
+      _pokeSync(0);
+      notifyListeners();
+    }
+  }
+
   Future<void> syncNow() async {
     final st = sync;
     if (st == null || syncBusy) return;
@@ -121,6 +142,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _syncNext = DateTime.now().add(syncEvery);
     notifyListeners();
     try {
+      await st.refreshVault(() async {
+        if (sync != st) throw SyncError('Sync was turned off.');
+        await _store.writeSync(st.toJson());
+      });
+      if (sync != st) return;
       final out = await syncCycle(st.worker, st.key, syncItems(db), st.cursor, st.hashes);
       if (sync != st) return; // turned off meanwhile
       final n = applyChanges(db, out.changes);
@@ -296,7 +322,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool get syncIsMain {
     if (!syncDevicesLoaded || syncDevices.isEmpty) return false;
     final m = syncMain;
-    return m == null ? syncServerVersion > 0 && syncServerVersion < syncWantVersion : m.id == sync?.deviceId;
+    return m == null ? syncServerVersion > 0 && syncServerVersion < 5 : m.id == sync?.deviceId;
   }
 
   Settings get settings => db.settings;
